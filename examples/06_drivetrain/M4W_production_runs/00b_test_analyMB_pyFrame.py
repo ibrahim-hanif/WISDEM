@@ -3,7 +3,7 @@
 # # `script` to validate analytical bearing loads with `pyFrame3DD`
 #
 # ### TODO:
-# 1. `-Fz` works! why?
+# 1. 
 
 # %%
 # imports
@@ -52,17 +52,13 @@ suffix = "_m4w" # NOTE ! use "_m4w" loads for WES 2026 paper
 results_dir = "00b_results"
 script_dir = os.path.dirname(os.path.abspath(__file__))
 results_path = os.path.join(script_dir, results_dir)
-
-# 02 results
-results_02_dir = "02_results"
-results_02_path = os.path.join(script_dir, results_02_dir)
-loc_saved_02_data = os.path.join(results_02_path, "02newULS")
+loc_saved_csv_data = os.path.join(results_path, "02newULS")
 
 #%%
 # load and read from saved csv file
 flag_load_from_data = True
 
-if flag_load_from_data: df_02results = pd.read_csv( loc_saved_02_data+".csv")
+if flag_load_from_data: df_02results = pd.read_csv( loc_saved_csv_data+".csv")
 
 #%% Loading `openFAST` hub loads from a saved file
 part_loads = True 
@@ -178,7 +174,7 @@ if not flag_loads_simple:
         S_all['Fy'][startTS:startTS+numTS,4],
         (1,numTS)
         )
-    Fz = -np.reshape(                          # TODO: works! why?
+    Fz = -np.reshape(                          # TODO
         S_all['Fz'][startTS:startTS+numTS,4],
         (1,numTS)
         )
@@ -261,7 +257,7 @@ I_lss = lssMB2section.Iyy # m^2
 # bending stiffness EI
 EI = E_lss*I_lss
 # -- bearing torsional stiffness (Nm/rad)
-k_torsional = eval( var_dict['mb_fls.k_mb2'] ) - 6e8 # 3.e10 - 6e8 = 2.94e10 
+k_torsional = eval( var_dict['mb_fls.k_mb2'] )
 if analysis != 2: k_torsional *= 0
 # lambda
 lam = (k_torsional*L_12)/(3*EI); print(f" -- lam = {lam}")
@@ -600,13 +596,13 @@ for iF in range(numTS):
         E_lss,G_lss,rho_lss,mb1_Reactions,mb2_Reactions,RIGID=1
     )
     # reactions on mbs
-    k=0
+    iDLC=0
     # - mb1
-    F_mb1_myframe[:3,iF] = np.array([np.abs(reactions.Fx[k,0]), reactions.Fy[k, 0], reactions.Fz[k, 0]])
-    # M_mb1_myframe[:,iF] = np.array([reactions.Mxx[k, 0], reactions.Myy[k, 0], reactions.Mzz[k, 0]]) # == 0 (confirmed with pyFrame)
+    F_mb1_myframe[:3,iF] = np.array([np.abs(reactions.Fx[iDLC,0]), reactions.Fy[iDLC, 0], reactions.Fz[iDLC, 0]])
+    # M_mb1_myframe[:,iF] = np.array([reactions.Mxx[iDLC, 0], reactions.Myy[iDLC, 0], reactions.Mzz[iDLC, 0]]) # == 0 (confirmed with pyFrame)
     # - mb2
-    F_mb2_myframe[:3,iF] = np.array([np.abs(reactions.Fx[k, 1]), reactions.Fy[k, 1], reactions.Fz[k, 1]])
-    M_mb2_myframe[:3,iF] = np.array([reactions.Mxx[k, 1], reactions.Myy[k, 1], reactions.Mzz[k, 1]])
+    F_mb2_myframe[:3,iF] = np.array([np.abs(reactions.Fx[iDLC, 1]), reactions.Fy[iDLC, 1], reactions.Fz[iDLC, 1]])
+    M_mb2_myframe[:3,iF] = np.array([reactions.Mxx[iDLC, 1], reactions.Myy[iDLC, 1], reactions.Mzz[iDLC, 1]])
 # - radial forces
 F_mb1_myframe[3,:] = np.hypot(F_mb1_myframe[1,:], F_mb1_myframe[2,:])
 F_mb2_myframe[3,:] = np.hypot(F_mb2_myframe[1,:], F_mb2_myframe[2,:])
@@ -1375,7 +1371,7 @@ for j, data in enumerate( TO_PLOT_REACTION_DATA ):
         err,
         color="black",
         linewidth=2.0,
-        label = f"avg.: {np.mean(err):.2f}"
+        label = f"avg.: {np.mean(err):.2f}" # TODO: label=f"avg.: {np.nanmean(err):.2e}%"
     )
 
     # 0 % line
@@ -1397,10 +1393,15 @@ for j, data in enumerate( TO_PLOT_REACTION_DATA ):
 
     if bool_plot_bckgrd: ax_err.set_facecolor( plot_background )
     # ax_err.set_yticks( np.linspace(0.0,np.max(err),3) )
-    ax_err.yaxis.set_major_formatter(
-        plt.FormatStrFormatter("%.2f")
+    # Scientific notation for small error values
+    ax_err.ticklabel_format(
+        axis="y",
+        style="sci",
+        scilimits=(0, 0),
+        useMathText=True,
     )
-    # ax_err.legend(loc="upper right",fontsize=16)
+
+    # ax_err.yaxis.get_offset_text().set_fontsize(14)
 
 # ============================================================
 # Axis labels
@@ -1419,10 +1420,12 @@ axs[0, 1].set_title(
 # x labels only on bottom row
 # -- 1. column
 axs[-1, 0].set_xlabel("t [s]")
-axs[-1, 0].set_xticks([])
+axs[-1, 0].set_xticks([0, numTS]) # NOTE: for nothing, set_xticks([])
+axs[-1, 0].set_xticklabels([startTS, startTS + numTS])
 # -- 2. column
 axs[-1, 1].set_xlabel("t [s]")
-axs[-1, 1].set_xticks([])
+axs[-1, 1].set_xticks([0, numTS])
+axs[-1, 1].set_xticklabels([startTS, startTS + numTS])
 
 
 # ============================================================
@@ -1497,43 +1500,36 @@ plt.show()
 # (https://towardsdatascience.com/time-series-forecast-error-metrics-you-should-know-cc88b8c67f27/)
 
 # NOTE: const diff
+
 # F_mb1_rad
-err_Fmb1_rad = F_mb1_beam[3,0,:] - F_mb1_myframe[3,:] # - 95600
-mape_Fmb1_rad = funcs_errors.mapError( F_mb1_beam[3,0,:], F_mb1_myframe[3,:] )
-std_err_Fmb1_rad = (
-    np.std(F_mb1_beam[3,0,:]) - np.array(np.std(F_mb1_myframe[3,:]))
-) / np.array(np.std(F_mb1_myframe[3,:])) * 1e2
+fPred, fTrue = F_mb1_beam[3,0,:], F_mb1_myframe[3,:]
+mape_Fmb1_rad = funcs_errors.mapError( fPred, fTrue )
+std_err_Fmb1_rad = np.std(funcs_errors.absError( fPred, fTrue )) * 1e2
 print(
     f"F_mb1_rad | Error %: map= {mape_Fmb1_rad}; std= {std_err_Fmb1_rad}"
 )
 
 # F_mb2_ax
-err_Fmb2_ax = F_mb2_beam[0,0,:] - F_mb2_myframe[0,:] # = 78546 (due to gravity loads each ele)
-mape_Fmb2_ax = funcs_errors.mapError( F_mb2_beam[0,0,:], F_mb2_myframe[0,:] )
-std_err_Fmb2_ax = (
-    np.std(F_mb2_beam[0,0,:]) - np.array(np.std(F_mb2_myframe[0,:]))
-) / np.array(np.std(F_mb2_myframe[0,:])) * 1e2
+fPred, fTrue = F_mb2_beam[0,0,:], F_mb2_myframe[0,:]
+mape_Fmb2_ax = funcs_errors.mapError( fPred, fTrue )
+std_err_Fmb2_ax = np.std(funcs_errors.absError( fPred, fTrue )) * 1e2
 print(
     f"F_mb2_ax | Error %: map= {mape_Fmb2_ax}; std= {std_err_Fmb2_ax}"
 )
 
 # F_mb2_rad
-err_Fmb2_rad = F_mb2_beam[3,0,:] - F_mb2_myframe[3,:] # = -1.0 * 1e6
-mape_Fmb2_rad = funcs_errors.mapError( F_mb2_beam[3,0,:], F_mb2_myframe[3,:] )
-std_err_Fmb2_rad = (
-    np.std(F_mb2_beam[3,0,:]) - np.array(np.std(F_mb2_myframe[3,:]))
-) / np.array(np.std(F_mb2_myframe[3,:])) * 1e2
+fPred, fTrue = F_mb2_beam[3,0,:], F_mb2_myframe[3,:]
+mape_Fmb2_rad = funcs_errors.mapError( fPred, fTrue )
+std_err_Fmb2_rad = np.std(funcs_errors.absError( fPred, fTrue )) * 1e2
 print(
     f"F_mb2_rad | Error %: map= {mape_Fmb2_rad}; std= {std_err_Fmb2_rad}"
 )
 
 # M_mb2_norm
 if mb2_Reactions[-1] > 0.0:
-    err_Mmb2_rad = M_mb2_beam_norm - M_mb2_myframe[3,:]
-    mape_Mmb2_rad = funcs_errors.mapError( M_mb2_beam_norm, M_mb2_myframe[3,:] )
-    std_err_Mmb2_rad = (
-        np.std(M_mb2_beam_norm) - np.array(np.std(M_mb2_myframe[3,:]))
-    ) / np.array(np.std( M_mb2_myframe[3,:] )) * 1e2
+    fPred, fTrue = M_mb2_beam_norm, M_mb2_myframe[3,:]
+    mape_Mmb2_rad = funcs_errors.mapError( fPred, fTrue )
+    std_err_Mmb2_rad = np.std(funcs_errors.absError( fPred, fTrue )) * 1e2
     print(
         f"M_mb2_rad | Error %: map= {mape_Mmb2_rad}; std= {std_err_Mmb2_rad}"
     )
@@ -1693,7 +1689,7 @@ pred_zz = (
 #%%
 # ===== plot the fit =====
 
-plot_yANDz_stiffnesses = True # TODO
+plot_yANDz_stiffnesses = False # TODO: False (only 'y', in WES-26 paper), True (y,z)
 
 if plot_yANDz_stiffnesses:
     clr_yy = 'black'
