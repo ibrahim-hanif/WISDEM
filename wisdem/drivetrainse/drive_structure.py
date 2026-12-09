@@ -1853,15 +1853,25 @@ def solve_bearing_system(M,F, L_h1,L_12,delta, G,EI,k):
     """
     # define intermediate parameters
     C = -G*(L_12+delta) - (F*L_h1) - M
-    lam = (k*L_12)/(3*EI) # Non-dimensional stiffness ratio
+    lam = (k*L_12)/(3.0*EI) # Non-dimensional stiffness ratio
     lamL = lam*L_12
+    MB0 = (k/EI)*(
+        (((M + (F*L_h1))*L_12)/2.0) + 
+        ((F * (L_12**2))/3.0)    
+    )
     x3 = L_h1+L_12
     # Left bearing reaction (closed-form solution) 
-    RA = ( -M-F*x3 +G*delta)/( L_12*(1+lam) )
+    RA = ( -M - (F*x3) + (G*delta) - MB0)/( L_12*(1.0+lam) )
+    # --- if k == inf:
+    if np.isclose(k, np.inf):
+        RA = (-3.0/(L_12**2)) * (
+            (((M + (F*L_h1))*L_12)/2.0) + 
+            ((F * (L_12**2))/3.0)    
+        )
     # Force equilibrium
     RB = - G - F - RA
     # Rotation at B from beam slope relation -> Bearing moment
-    MB = lamL*RA # derived from first-principles    # eq.3
+    MB = (lamL*RA) + MB0 # derived from first-principles    # eq.3
     return RA, RB, MB
 
 def analytical_MBforces_EBbeam(
