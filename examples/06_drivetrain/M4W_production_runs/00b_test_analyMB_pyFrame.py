@@ -202,12 +202,12 @@ else:
     Mx, My, Mz = myForces, myForces, myForces
 
 #%%[markdown]
-# ### Define type of analysis
+# ### Define type of ANALYSIS_TYPE
 #%%
-# TODO: uncomment the desired analysis type
-# anaString = "MomentReactingFrame_nonAnalyBeam"; analysis = 1
-anaString = "MomentReacting"; analysis = 2
-# anaString = "nonMomentReacting"; analysis = 3
+# TODO: uncomment the desired ANALYSIS_TYPE type
+# anaString = "MomentReactingFrame_nonAnalyBeam"; ANALYSIS_TYPE = 1
+# anaString = "MomentReacting"; ANALYSIS_TYPE = 2
+anaString = "nonMomentReacting"; ANALYSIS_TYPE = 3
 
 #%%[markdown]
 # ### Compare mb* loads (F,M) btw analy_*(s) (and Hub_* `pyFrame3DD`)
@@ -247,10 +247,12 @@ I_lss = lssMB2section.Iyy # m^2
 # bending stiffness EI
 EI = E_lss*I_lss
 # -- bearing torsional stiffness (Nm/rad)
-k_torsional = eval( var_dict['mb_fls.k_mb2'] )
-if analysis != 2: k_torsional *= 0
+k_tilt_saved = eval( var_dict['mb_fls.k_mb2'] )
+
+if ANALYSIS_TYPE == 2: k_tilting = k_tilt_saved
+else: k_tilting = 0.0
 # lambda
-lam = (k_torsional*L_12)/(3*EI); print(f" -- lam = {lam}")
+lam = (k_tilting*L_12)/(3*EI); print(f" -- lam = {lam}")
 lamL = lam*L_12; print(f" -- lamL = {lamL}")
 LonePlusLam = L_12*(1+lam); print(f" -- L_12(1+lam) = {LonePlusLam}")
 
@@ -258,7 +260,7 @@ LonePlusLam = L_12*(1+lam); print(f" -- L_12(1+lam) = {LonePlusLam}")
 t0_beam = time.time()
 F_mb1_beam, F_mb2_beam, M_mb2_beam = ds.analytical_MBforces_EBbeam(
     Fx,Fy,Fz, Mx,My,Mz, m_carrier, delta, tilt_rad, L_h1, L_12,
-    EI, k_torsional, return_M=True
+    EI, k_tilting, return_M=True
 )
 M_mb2_beam_norm = np.hypot(M_mb2_beam[0,0,:], M_mb2_beam[1,0,:])
 # --- 
@@ -326,21 +328,6 @@ prob['carrier_mass'] = m_carrier
 prob['carrier_I'] = eval( var_dict['carrier_I'] )
 prob['mb1_face_width'] = eval( var_dict['mb1_face_width'] )
 prob['mb2_face_width'] = eval( var_dict['mb2_face_width'] )
-# --- CRB
-mb1_Reactions = prob['mb1_Reactions'] = eval( var_dict['mb1_Reactions'] )
-# ----- finite stiffness (springs) and not rigid
-# mb1_Reactions = prob['mb1_Reactions'] = 1e9 * np.array([3.53, 8.92, 1.25e1, 0.0, 1.21,8.62e-1])
-# --- TRB2
-mb2_Reactions = prob['mb2_Reactions'] = eval( var_dict['mb2_Reactions'] )
-mb2_Reactions = prob['mb2_Reactions'] = [
-                                        1.0,1.0,1.0, # 
-                                        0.0,k_torsional,k_torsional
-                                    ]
-# ----- non-moment reacting (SRB)
-if analysis == 3:
-    mb2_Reactions = prob['mb2_Reactions'] = [1.0,1.0,1.0, 0.0,0.0,0.0]
-# ----- finite stiffness (springs) and not rigid
-# mb2_Reactions = prob['mb2_Reactions'] = 1e9 * np.array([3.39, 5.38, 8.78, 0.0, 5.92e-1, 3.62e-1])
 # - materials
 prob['lss_E'] = E_lss
 prob['lss_G'] = G_lss
@@ -349,6 +336,30 @@ prob['lss_Xy'] = eval( var_dict['lss_Xy'] )
 # - constrs
 prob['shaft_deflection_allowable'] = eval( var_dict['shaft_deflection_allowable'] )
 prob['shaft_angle_allowable'] = eval( var_dict['shaft_angle_allowable'] )
+
+#%% [markdown]
+# REACTIONS ON THE MAIN BEARINGS (`pyFrame3DD`)
+#
+# The interpretation is:
+# - `1.0`: rigid translational restraint.
+# - `0.0`: free rotational DOF.
+# - `k_tilting`: finite rotational spring stiffness.
+#%%
+# --- MB1 (CRB; non-moment reacting)
+# = [1.0,1.0,1.0, 0.0,0.0,0.0]
+mb1_Reactions = prob['mb1_Reactions'] = eval( var_dict['mb1_Reactions'] )
+
+# --- MB2 (TRB2; moment reacting)
+# = [1.0,1.0,1.0, 0.0,1.0,1.0]
+if ANALYSIS_TYPE in [1,2]:
+    mb2_Reactions = [
+                    1.0,1.0,1.0, # 
+                    0.0,k_tilt_saved,k_tilt_saved
+                ]
+else:
+    mb2_Reactions = [1.0,1.0,1.0, 0.0,0.0,0.0]
+
+prob['mb2_Reactions'] = mb2_Reactions
 
 #%%
 # using prob from wisdem.Hub_* : calculate MB loads
@@ -526,7 +537,7 @@ def build_lss_pyframe3dd(
     # frame.write() # TODO
     displacements, forces, reactions, internalForces, mass3dd, modal = frame.run()
 
-    return reactions
+    return reactions, displacements
 
 #%%
 # using my func `build_lss_pyframe3dd`: calculate MB loads
@@ -536,6 +547,10 @@ F_mb1_myframe = np.zeros((4,numTS)) # x,y,z,rad
 F_mb2_myframe = np.zeros((4,numTS))
 # M_mb1_myframe = np.zeros((4,numTS)) # == 0 (confirmed with pyFrame)
 M_mb2_myframe = np.zeros((4,numTS))
+# MB2 node number = 3
+iMB2 = 3
+# k_tilting node number (in the nodal reactions) = 4
+ikTilt = 4
 # --- time it :)
 t0_frame = time.time()
 # Loop over hub loads
@@ -544,7 +559,7 @@ for iF in range(numTS):
     iFx, iFy, iFz = Fx[0,iF], Fy[0,iF], Fz[0,iF]
     iMx, iMy, iMz = Mx[0,iF], My[0,iF], Mz[0,iF]
     # analyse
-    reactions = build_lss_pyframe3dd(
+    reactions, displacements = build_lss_pyframe3dd(
         iFx,iFy,iFz, iMx,iMy,iMz,
         m_carrier,delta,tilt_rad,L_h1,L_12,lss_diameter,lss_wall_thickness,
         E_lss,G_lss,rho_lss,mb1_Reactions,mb2_Reactions,RIGID=1
@@ -556,7 +571,21 @@ for iF in range(numTS):
     # M_mb1_myframe[:,iF] = np.array([reactions.Mxx[iDLC, 0], reactions.Myy[iDLC, 0], reactions.Mzz[iDLC, 0]]) # == 0 (confirmed with pyFrame)
     # - mb2
     F_mb2_myframe[:3,iF] = np.array([np.abs(reactions.Fx[iDLC, 1]), reactions.Fy[iDLC, 1], reactions.Fz[iDLC, 1]])
-    M_mb2_myframe[:3,iF] = np.array([reactions.Mxx[iDLC, 1], reactions.Myy[iDLC, 1], reactions.Mzz[iDLC, 1]])
+    # MB2 moments
+    if ANALYSIS_TYPE == 3: # moment reactions
+        M_mb2_myframe[:3,iF] = np.array(
+            [reactions.Mxx[iDLC, 1], reactions.Myy[iDLC, 1], reactions.Mzz[iDLC, 1]]
+        )
+    else: # spring moments
+        # Find MB2 node index in the returned displacement array
+        idx_mb2 = np.where(displacements.node[iDLC] == iMB2)[0][0]
+
+        theta_y = displacements.dyrot[iDLC, idx_mb2]
+        theta_z = displacements.dzrot[iDLC, idx_mb2]
+        # - bearing constitutive law: M = k_tilting * theta
+        M_mb2_myframe[1, iF] = -mb2_Reactions[ikTilt] * theta_z # Deflection in global y produces rotation about global z
+        M_mb2_myframe[2, iF] = -mb2_Reactions[ikTilt] * theta_y # Deflection in global z produces rotation about global y
+
 # - radial forces
 F_mb1_myframe[3,:] = np.hypot(F_mb1_myframe[1,:], F_mb1_myframe[2,:])
 F_mb2_myframe[3,:] = np.hypot(F_mb2_myframe[1,:], F_mb2_myframe[2,:])
@@ -565,7 +594,7 @@ M_mb2_myframe[3,:] = np.hypot(M_mb2_myframe[1,:], M_mb2_myframe[2,:])
 # --- 
 t1_frame = time.time()
 
-print(f"Frame analysis for {numTS:.0e} time steps: {t1_frame - t0_frame:.3e} seconds")
+print(f"Frame ANALYSIS_TYPE for {numTS:.0e} time steps: {t1_frame - t0_frame:.3e} seconds")
 
 #%%[markdown]
 # ### First, check the signed components before taking magnitudes
@@ -958,16 +987,16 @@ lineStyle_Frame = 'dashed'
 # --- labels
 label_analyMB = " analytical: "
 label_Frame = " structural solver: "
-# ---- based on analysis: [ analyMB, pyFrame ]
-if analysis == 1:
+# ---- based on ANALYSIS_TYPE: [ analyMB, pyFrame ]
+if ANALYSIS_TYPE == 1:
     lstAnaType = ["conventional non-MR", "MR"]
     clr_Beam = "#0066FF" #clrs_m4w['Aqua']
 
-elif analysis == 2:
+elif ANALYSIS_TYPE == 2:
     lstAnaType = ["proposed MR", "MR"]
     clr_Beam = "#00D400" #clrs_m4w['Red']
 
-elif analysis == 3:
+elif ANALYSIS_TYPE == 3:
     lstAnaType = ["proposed MR "+r"$(k_{\theta}=0)$","non-MR"]
     clr_Beam = "#00CDD4" #clrs_m4w['Red']
 # -------------------------
@@ -1384,7 +1413,7 @@ for j, data in enumerate( TO_PLOT_REACTION_DATA ):
 # Since quantities are now arranged vertically,
 # use labels on each row
 axs[0, 0].set_title(
-    r"Reactions $(\times 10^6)$"
+    r"Reactions [$\times 10^6$ N]"
 )
 
 axs[0, 1].set_title(
