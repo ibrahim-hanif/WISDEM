@@ -89,7 +89,7 @@ mb_fls.Cr_mb1,input,N,13885562.68897122,Dynamic load rating MB1
 Dshaft_mb2,output,m,3.406783213751883,
 Tshaft_mb2,output,m,0.0932988321428521,
 mb_fls.Cr_mb2,input,N,18862953.172664717,Dynamic load rating MB2
-mb_fls.k_mb2,input,N*m/rad,29400000000.0,Torsional stiffness of the moment-reacting bearing (eg. TRB2)
+mb_fls.k_mb2,input,N*m/rad,2.94e12,Torsional stiffness of the moment-reacting bearing (eg. TRB2)
 mb_fls.p_mb,input,,3.3333333333333335,Bearing life exponent
 mb_fls.e_mb,input,,0.4,"Bearing limiting factor, load ratio"
 mb_fls.X1_mb,input,,1.0,Bearing light coefficient for P calculation
@@ -174,7 +174,7 @@ bear2.mb_Y1,output,,1.6875,
 bear2.mb_X2,output,,0.67,
 bear2.mb_Y2,output,,2.5125,
 bear2.mb_Reactions,output,,"[1.0, 1.0, 1.0, 0.0, 1.0, 1.0]",
-bear2.mb_k,output,N*m/rad,29400000000.0,Torsional stiffness of the moment-reacting bearing (eg. TRB2)
+bear2.mb_k,output,N*m/rad,2.94e12,Torsional stiffness of the moment-reacting bearing (eg. TRB2)
 stage_ratios,output,,"[0.0, 0.0, 0.0]",
 D_gearbox,output,m,2.88,
 L_lss,output,m,3.188606991578252,
