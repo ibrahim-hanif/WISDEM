@@ -231,16 +231,6 @@ m_carrier = eval( var_dict['carrier_mass'] )
 E_lss = eval( var_dict['lss_E'] ) # Pa = 1 N/m^2
 G_lss = eval( var_dict['lss_G'] )
 
-# %% F_* computation
-Fmb1, Fmb2, dFmb1dLh1, dFmb1dL12, dFmb2dLh1, dFmb2dL12 = ds.analytical_MB_Forces(
-    Fx,Fy,Fz,Mx,My,Mz,L_h1,L_12, flag_jac=True)
-
-#%%
-Fmb1_real, Fmb2_real = ds.analytical_MBforces_realistic(
-    Fx,Fy,Fz,Mx,My,Mz,
-    m_carrier, delta, tilt_rad,
-    L_h1,L_12, flag_jac=False)
-
 # %%[markdown]
 # ### Bearing loads for moment-reacting bearing
 # %%
@@ -276,50 +266,10 @@ t1_beam = time.time()
 
 print(f"Beam analysis for {numTS:.0e} time steps: {t1_beam - t0_beam:.3e} seconds")
 
-#%%
-# compare with Hub_* (NOTE: below is 1 / 1e6)
-"""
-F_mb1 = array([[ -0.        ],
-       [-10.93421809],
-       [  3.47106296]])
-
-F_mb2 = array([[  2.72010188],
-       [ 11.25594415],
-       [-10.52081853]])
-
-M_mb2 = array([[-0.        ],
-       [12.45775789],
-       [13.42588477]])
-"""
-
-# F
-Fx_uls, Fy_uls, Fz_uls = F_uls
-Fx_uls = np.reshape(Fx_uls,(1,1))
-Fy_uls = np.reshape(Fy_uls,(1,1))
-Fz_uls = np.reshape(Fz_uls,(1,1))
-# M
-Mx_uls, My_uls, Mz_uls = M_uls
-Mx_uls = np.reshape(Mx_uls,(1,1))
-My_uls = np.reshape(My_uls,(1,1))
-Mz_uls = np.reshape(Mz_uls,(1,1))
-# 
-F_mb1_beam_uls, F_mb2_beam_uls = ds.analytical_MBforces_EBbeam(
-    Fx_uls,Fy_uls,Fx_uls, Mx_uls,My_uls,Mz_uls,
-    m_carrier, delta, tilt_rad, L_h1, L_12,
-    EI, k_torsional
-)
-M_mb2_beam_uls = lam*L_12*F_mb1_beam_uls
-
-#%%
-print("F_mb1_beam_uls: ", F_mb1_beam_uls/1e6)
-print("F_mb2_beam_uls: ", F_mb2_beam_uls/1e6)
-print("M_mb2_beam_uls: ", M_mb2_beam_uls/1e6)
-
 #%%[markdown]
 # ### `pyFrame3DD` computation for mb* loads
 #%%
-#%%
-# def prob model `Hub_Rotor_LSS_Frame`
+# def prob model `Hub_Rotor_LSS_Frame` == NOTE: NOT USED
 class test_Hub_Rotor_LSS_Frame( om.Group ):
     """
     Group containing components for the layout of the LSS components
@@ -382,6 +332,10 @@ mb1_Reactions = prob['mb1_Reactions'] = eval( var_dict['mb1_Reactions'] )
 # mb1_Reactions = prob['mb1_Reactions'] = 1e9 * np.array([3.53, 8.92, 1.25e1, 0.0, 1.21,8.62e-1])
 # --- TRB2
 mb2_Reactions = prob['mb2_Reactions'] = eval( var_dict['mb2_Reactions'] )
+mb2_Reactions = prob['mb2_Reactions'] = [
+                                        1.0,1.0,1.0, # 
+                                        0.0,k_torsional,k_torsional
+                                    ]
 # ----- non-moment reacting (SRB)
 if analysis == 3:
     mb2_Reactions = prob['mb2_Reactions'] = [1.0,1.0,1.0, 0.0,0.0,0.0]
@@ -526,7 +480,7 @@ def build_lss_pyframe3dd(
     
 
     # ------ options ------------
-    shear = geom = True #(v) 1: include shear deformation + geom stiffness
+    shear = geom = False #(v) TODO 1: include shear deformation + geom stiffness
     dx = 1.0
     options = frame3dd.Options(shear, geom, dx)
     # ----------------------------------- 
@@ -576,7 +530,7 @@ def build_lss_pyframe3dd(
 
 #%%
 # using my func `build_lss_pyframe3dd`: calculate MB loads
-
+print(f" TODO: shear = geom = True ")
 # Init outputs
 F_mb1_myframe = np.zeros((4,numTS)) # x,y,z,rad
 F_mb2_myframe = np.zeros((4,numTS))
@@ -612,6 +566,26 @@ M_mb2_myframe[3,:] = np.hypot(M_mb2_myframe[1,:], M_mb2_myframe[2,:])
 t1_frame = time.time()
 
 print(f"Frame analysis for {numTS:.0e} time steps: {t1_frame - t0_frame:.3e} seconds")
+
+#%%[markdown]
+# ### First, check the signed components before taking magnitudes
+# - Before, compared radial forces and moment magnitudes.
+# - That is useful for design, but it can conceal a sign-convention error.
+# - Now, check whether the components agree in magnitude and sign, or if a component is reversed.
+# - Verify these signs against the `PyFrame3DD` global coordinate convention and the signs of its reported reactions.
+
+#%%
+iTS = int(numTS/2) # a representative time step with appreciable transverse loads
+print("MB:\t\t Fx,\t\t Fy,\t\t Fz")
+
+print("MB1 analytical:", F_mb1_beam[1:4, 0, iTS])
+print("MB1 PyFrame:   ", F_mb1_myframe[1:4, iTS])
+
+print("\nMB2 analytical:", F_mb2_beam[1:4, 0, iTS])
+print("MB2 PyFrame:   ", F_mb2_myframe[1:4, iTS])
+
+print("\nMB2 moment analytical:", M_mb2_beam[:, 0, iTS])
+print("MB2 moment PyFrame:   ", M_mb2_myframe[1:3, iTS])
 
 #%%[markdown]
 # ## Compare computational times for MB reaction models: analy & pyframe
@@ -1371,7 +1345,7 @@ for j, data in enumerate( TO_PLOT_REACTION_DATA ):
         err,
         color="black",
         linewidth=2.0,
-        label = f"avg.: {np.mean(err):.2f}" # TODO: label=f"avg.: {np.nanmean(err):.2e}%"
+        label=f"avg.: {np.nanmean(err):.2e}%"
     )
 
     # 0 % line
