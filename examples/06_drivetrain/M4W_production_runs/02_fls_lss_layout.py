@@ -1,9 +1,9 @@
 # %% [markdown]
-# # _Drivetrain optimization_ (`WISDEM`)
-# single component optimization (as suggested by `WEIS` ppt)
+# # _Main bearing-shaft assembly (MBSA) optimization_
+# using `WISDEM-DrivetrainSE`: single component optimization (as suggested by `WEIS` ppt)
 # 
 # ### current version:
-# LSS sizing only: (`Hub_Rotor_LSS_Frame` main)
+# MBSA optimization: (`MBSA` component added to `DrivetrainSE` and used here)
 #
 # - objective: (1) `msa_mass` minimization (`NacelleSystemAdder`)
 #
@@ -67,7 +67,7 @@ flag_save_new_data = False
 flag_load_from_data = True
 
 # Optimization flags
-flag_opt_GBO = True     # GBO: gradient based optimizer
+flag_opt_GBO = False     # GBO: gradient based optimizer
 flag_DOE = False        # DOE: design of experiments
 flag_opt_GFO = False    # GFO: gradient free optimizer
 
@@ -116,6 +116,7 @@ if flag_load_from_data: loc_load_saved_data = os.path.join(results_path, "02"+su
 loc_xdsm = os.path.join(results_path, 'xdsm_02')
 
 loc_DOEcsv_MBtype = os.path.join(results_path, "DOE_MBtype_test.csv")
+loc_latex_DOE_MBtype = os.path.join(results_path, "DOE_MBtype_test.tex")
 
 # Record results?
 if record_cases:
@@ -426,7 +427,6 @@ BOUNDS_DESVARS = { # TODO user defined
 if flag_opt_GBO or flag_opt_GFO or flag_DOE:
     # Add objective
     prob.model.add_objective("msa_mass", ref=1e6)               #DONE: 'msa_mass' minimization
-    # - NOTE: effectively 'lss_mass' minimization
     
     # Add design variables
     prob.model.add_design_var("L_h1",
@@ -1099,6 +1099,250 @@ if flag_study_parametric and (param_for_study.lower() == "mb"):
         casesOut = utilsDT.write_dict_to_df(casesOut,i,outs_recorded)
     # save to csv TODO
     # casesOut.to_csv(loc_DOEcsv_MBtype, index=False)
+
+# %%[markdown]
+# ### `CSV` to `LaTeX` table conversion for publication
+
+#%%
+import csv
+import ast
+
+# --------------------------------------------------
+# Formatting functions
+# --------------------------------------------------
+
+def fmt(value, decimals=3):
+    """Format scalar values to fixed decimal places."""
+    value = float(value)
+
+    if round(value, decimals) == 0:
+        value = 0.0
+
+    return f"{value:.{decimals}f}"
+
+
+def fmt_vector(value, decimals=3):
+    """Format vector values as LaTeX arrays."""
+    values = ast.literal_eval(value)
+
+    formatted = [fmt(v, decimals) for v in values]
+
+    return "[" + r"\,".join(formatted) + "]"
+
+
+def fmt_vonmises(value):
+    """Format von Mises constraint: 2 decimals, except 1.0."""
+    values = ast.literal_eval(value)
+
+    formatted = [
+        "1.0" if abs(float(v) - 1.0) < 1e-8
+        else fmt(v, 2)
+        for v in values
+    ]
+
+    return "[" + r"\,".join(formatted) + "]"
+
+
+def fmt_mass(value):
+    """Format masses with LaTeX thousands separators."""
+    return f"{round(float(value)):,.0f}".replace(",", r"\,")
+
+
+def latex_bearing_name(value):
+    """Escape underscores in bearing names."""
+    return value.replace("_", r"\_")
+
+
+# --------------------------------------------------
+# CSV to LaTeX
+# --------------------------------------------------
+
+def csv_to_latex(csv_file, tex_file):
+
+    # Read CSV
+    with open(csv_file, "r", newline="", encoding="utf-8") as file:
+        reader = csv.DictReader(file)
+        data = list(reader)
+
+    if len(data) != 5:
+        raise ValueError(
+            f"Expected 5 configurations, found {len(data)}."
+        )
+
+    # Group bearing configurations
+    moment_setups = [
+        row for row in data
+        if row["bear2.bearing_type"] == "TRB2"
+    ]
+
+    non_moment_setups = [
+        row for row in data
+        if row["bear2.bearing_type"] != "TRB2"
+    ]
+
+    if len(moment_setups) != 3 or len(non_moment_setups) != 2:
+        raise ValueError(
+            "Expected 3 moment-reacting and 2 non-moment-reacting setups."
+        )
+
+    setups = moment_setups + non_moment_setups
+
+    # Bearing configuration names
+    bearing_names = [
+        latex_bearing_name(row["bear1.bearing_type"])
+        + " + "
+        + latex_bearing_name(row["bear2.bearing_type"])
+        for row in setups
+    ]
+
+    # --------------------------------------------------
+    # Table header
+    # --------------------------------------------------
+
+    lines = [
+        r"\begin{table*}[hbt!]",
+        r"    \centering",
+        r"    \caption{ Design optimization on different main bearing configurations. \label{tab:results_MSA_MB_parametric} }",
+        r"    \renewcommand{\arraystretch}{1.2}",
+        r"    \begin{tabular}{ |l| *{5}{l|}}",
+        r"        \hline",
+        r"        - & \multicolumn{3}{|c|}{\textbf{Moment-reacting setups}} & \multicolumn{2}{|c|}{\textbf{Non-moment-reacting setups}} \\",
+        r"        \hline",
+        "",
+        r"        $d,g,f$ & \textbf{Set 1} & \textbf{Set 2} & \textbf{Set 3} & \textbf{Set 4} & \textbf{Set 5} \\",
+        "",
+        "        - & "
+        + " & ".join(
+            r"\small " + name for name in bearing_names
+        )
+        + r" \\",
+        r"        \hline",
+        "",
+        r"        % Design variables",
+    ]
+
+    # --------------------------------------------------
+    # Design variables
+    # --------------------------------------------------
+
+    design_variables = [
+        (r"$L_{h1}$", "L_h1", "scalar"),
+        (r"$L_{12}$", "L_12", "scalar"),
+        (r"$D_{lss}$", "lss_diameter", "vector"),
+        (r"$t_{lss}$", "lss_wall_thickness", "vector"),
+    ]
+
+    for label, column, value_type in design_variables:
+
+        values = [
+            fmt_vector(row[column]) if value_type == "vector"
+            else fmt(row[column])
+            for row in setups
+        ]
+
+        lines.append(
+            "        " + label + " & "
+            + " & ".join(values) + r" \\"
+        )
+
+    lines.append(r"        \hline")
+    lines.append("")
+
+    # --------------------------------------------------
+    # Constraints
+    # --------------------------------------------------
+
+    constraints = [
+        (r"$g\_\sigma_{lss}$", "constr_lss_vonmises", "vonmises"),
+        (r"$g\_\delta_{ang}$", "constr_shaft_angle", "scalar"),
+        (r"$g\_\delta_{defl}$", "constr_shaft_deflection", "scalar"),
+        (r"$g\_L_{10}^{mb1}$", "constr_L10_mb1", "scalar"),
+        (r"$g\_L_{10}^{mb2}$", "constr_L10_mb2", "scalar"),
+    ]
+
+    for label, column, value_type in constraints:
+
+        values = [
+            fmt_vonmises(row[column]) if value_type == "vonmises"
+            else fmt(row[column]) if value_type == "scalar"
+            else fmt_vector(row[column])
+            for row in setups
+        ]
+
+        lines.append(
+            "        " + label + " & "
+            + " & ".join(values) + r" \\"
+        )
+
+    # --------------------------------------------------
+    # Masses
+    # --------------------------------------------------
+
+    lines.append(r"        % Masses")
+
+    masses = [
+        (r"$m_{mb1}$ [kg]", "mb1_mass"),
+        (r"$m_{mb2}$ [kg]", "mb2_mass"),
+        (r"$m_{lss}$ [kg]", "lss_mass"),
+    ]
+
+    for label, column in masses:
+
+        values = [
+            fmt_mass(row[column]) for row in setups
+        ]
+
+        lines.append(
+            "        " + label + " & "
+            + " & ".join(values) + r" \\"
+        )
+
+    lines.append(r"        \hline")
+    lines.append("")
+
+    # --------------------------------------------------
+    # Objective
+    # --------------------------------------------------
+
+    lines.append(r"        % Objective")
+
+    objective_values = [
+        fmt_mass(row["msa_mass"]) for row in setups
+    ]
+
+    lines.append(
+        r"        $f$ [kg] & "
+        + " & ".join(objective_values) + r" \\"
+    )
+
+    lines.extend([
+        r"        \hline",
+        r"    \end{tabular}",
+        r"\end{table*}",
+    ])
+
+    # --------------------------------------------------
+    # Save .tex file
+    # --------------------------------------------------
+
+    latex_table = "\n".join(lines)
+
+    with open(tex_file, "w", encoding="utf-8") as file:
+        file.write(latex_table)
+
+    print(f"LaTeX table saved to: {tex_file}")
+
+
+# --------------------------------------------------
+# Main
+# --------------------------------------------------
+
+if __name__ == "__main__":
+
+    csv_to_latex(
+        csv_file=loc_DOEcsv_MBtype,
+        tex_file=loc_latex_DOE_MBtype
+    )
 
 #%% [markdown]
 # ## Result outputs
