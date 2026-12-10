@@ -247,7 +247,7 @@ I_lss = lssMB2section.Iyy # m^2
 # bending stiffness EI
 EI = E_lss*I_lss
 # -- bearing torsional stiffness (Nm/rad)
-k_tilt_saved = eval( var_dict['mb_fls.k_mb2'] )
+k_tilt_saved = eval( var_dict['mb_fls.k_mb2'] ) # NOTE: = power-law fit estimate (below)
 
 if ANALYSIS_TYPE == 2: k_tilting = k_tilt_saved
 else: k_tilting = 0.0
