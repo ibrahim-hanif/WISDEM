@@ -1551,15 +1551,12 @@ if mb2_Reactions[-1] > 0.0:
 #%%
 bearing_rotatStiff_csv = os.path.join(
     os.path.abspath(__file__), os.pardir,os.pardir,
-    "bearing_database", "TRB_with_rotat_stiffness.csv"
+    "bearing_database", "TRB_with_rotat_stiffness-clean.csv"
 )
 df_trb = pd.read_csv( bearing_rotatStiff_csv )
 
-# %%
-# ============================================================¨
-# ====== COPILOT for TRB_with_rotat_stiffness.csv ============
-# ============================================================
-
+# %%[markdown]
+# Plot the database
 #%%
 # plot the trends
 plt.figure(figsize=(8,6))
@@ -1597,8 +1594,9 @@ loc_save_plot_bearing_rotatStiff = os.path.join(
 # --
 plt.show()
 
-# %%
-# fit the trends to 'd' with linregress
+# %%[markdown]
+# fit the trends (of tilting stiffness) to bearing diameter (`d`) with `linregress`
+#%%
 from scipy.stats import linregress
 
 def fit_stiffness(df):
@@ -1647,13 +1645,17 @@ for key in ["k_yy", "k_zz"]:
         f"{a:.4e} * d^{b:.4f} "
         f"(R² = {r2:.4f})"
     )
-#%%
+
+# %%[markdown]
 # test the fit
-idx = 0
+#%%
+sample_MB_large_dia = {
+    "d": 3406.783,
+    "k_yy": 4.e12,
+    "k_zz": 2.72e12
+}
 
-row = df_trb.iloc[idx]
-
-d_test = row["d"]
+d_test = sample_MB_large_dia["d"]
 
 pred = evaluate_stiffness(
     model,
@@ -1664,7 +1666,7 @@ print(f"\nd = {d_test}")
 
 for col in ["k_yy","k_zz"]:
 
-    actual = row[col]
+    actual = sample_MB_large_dia[col]
 
     error = (
         100
@@ -1694,10 +1696,11 @@ pred_zz = (
     model["k_zz"]["a"]
     * d_grid**model["k_zz"]["b"]
 )
+#%%[markdown]
+# plot the fit
 #%%
-# ===== plot the fit =====
-
 plot_yANDz_stiffnesses = False # TODO: False (only 'y', in WES-26 paper), True (y,z)
+startIdx4plot = 0 # TODO: user defined; saved plot with 0
 
 if plot_yANDz_stiffnesses:
     clr_yy = 'black'
@@ -1716,8 +1719,8 @@ else:
 plt.figure(figsize=(10,8))
 # yy
 plt.scatter(
-    df_trb["d"][1:],    # TODO: saved plot with [1:] ----
-    df_trb["k_yy"][1:], # ----
+    df_trb["d"][startIdx4plot:],    
+    df_trb["k_yy"][startIdx4plot:], 
     s=200,
     color=clr_yy,
     marker="x",
@@ -1726,8 +1729,8 @@ plt.scatter(
 
 if plot_yANDz_stiffnesses:
     plt.scatter(
-        df_trb["d"][1:],    # TODO: saved plot with [1:] ----
-        df_trb["k_zz"][1:], # ----
+        df_trb["d"][startIdx4plot:],
+        df_trb["k_zz"][startIdx4plot:], 
         s=200,
         c="black",
         marker="o",
