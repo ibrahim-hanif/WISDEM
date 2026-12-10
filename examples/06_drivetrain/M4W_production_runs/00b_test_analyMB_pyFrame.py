@@ -44,7 +44,7 @@ plt.rcParams.update( params_plot_rc )
 
 #%%
 
-suffix = "_m4w" # NOTE ! use "_m4w" loads for WES 2026 paper 
+suffix = "_sima" # NOTE ! use "_m4w" loads for WES 2026 paper 
 # 1. "_m4w"
 # 2. "_sima"
 
@@ -156,10 +156,10 @@ opt_DLC = opts["DLC_driver"]["DLCs"][0]
 #%%
 # Define Loads
 flag_loads_simple = False
-iWSrated = 4 # index @ rated wind speed (10-11 m/s)
+iWSrated = 3 # index @ rated wind speed (11 m/s)
 # iWSrated = [0,1,2] # prev
-startTS = 1000 # NOTE: orig. 1000 ; low err: 70000
-numTS = 100 # TODO
+startTS = 1000
+numTS = 100 # TODO: 100 for plots, 10000 for table comput cost
 
 f = S_all['Fx'][startTS:startTS+numTS,iWSrated]
 Fx = np.reshape(f,(1,numTS))
@@ -206,8 +206,8 @@ else:
 #%%
 # TODO: uncomment the desired ANALYSIS_TYPE type
 # anaString = "MomentReactingFrame_nonAnalyBeam"; ANALYSIS_TYPE = 1
-# anaString = "MomentReacting"; ANALYSIS_TYPE = 2
-anaString = "nonMomentReacting"; ANALYSIS_TYPE = 3
+anaString = "MomentReacting"; ANALYSIS_TYPE = 2
+# anaString = "nonMomentReacting"; ANALYSIS_TYPE = 3
 
 #%%[markdown]
 # ### Compare mb* loads (F,M) btw analy_*(s) (and Hub_* `pyFrame3DD`)
@@ -408,7 +408,8 @@ from wisdem.commonse import gravity
 def build_lss_pyframe3dd(
         Fx,Fy,Fz, Mx,My,Mz, m_carrier, delta, tilt,
         L_h1,L_12, D_lss, t_lss,
-        E,G,rho, mb1_Reactions,mb2_Reactions, RIGID=1
+        E,G,rho, mb1_Reactions,mb2_Reactions, RIGID=1,
+        flag_ShearGeom=False
     ):
     """
     Beam configuration
@@ -430,6 +431,7 @@ def build_lss_pyframe3dd(
     rho : "lss_rho"
     mb1_Reactions : "mb1_Reactions"
     mb2_Reactions : "mb2_Reactions"
+    flag_ShearGeom : if to include shear deformation + geom stiffness effects in pyFrame3DD model
     
     Outputs
     _____
@@ -491,7 +493,7 @@ def build_lss_pyframe3dd(
     
 
     # ------ options ------------
-    shear = geom = False #(v) TODO 1: include shear deformation + geom stiffness
+    shear = geom = flag_ShearGeom
     dx = 1.0
     options = frame3dd.Options(shear, geom, dx)
     # ----------------------------------- 
@@ -541,7 +543,9 @@ def build_lss_pyframe3dd(
 
 #%%
 # using my func `build_lss_pyframe3dd`: calculate MB loads
-print(f" TODO: shear = geom = True ")
+flag_ShearGeom = False # TODO: user defined; False for consist. compr. with analyEBbeam
+print(f" - shear = geom = {flag_ShearGeom} ")
+
 # Init outputs
 F_mb1_myframe = np.zeros((4,numTS)) # x,y,z,rad
 F_mb2_myframe = np.zeros((4,numTS))
@@ -562,7 +566,8 @@ for iF in range(numTS):
     reactions, displacements = build_lss_pyframe3dd(
         iFx,iFy,iFz, iMx,iMy,iMz,
         m_carrier,delta,tilt_rad,L_h1,L_12,lss_diameter,lss_wall_thickness,
-        E_lss,G_lss,rho_lss,mb1_Reactions,mb2_Reactions,RIGID=1
+        E_lss,G_lss,rho_lss,mb1_Reactions,mb2_Reactions,RIGID=1,
+        flag_ShearGeom=flag_ShearGeom
     )
     # reactions on mbs
     iDLC=0
