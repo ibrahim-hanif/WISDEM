@@ -1,0 +1,37 @@
+\begin{table*}[hbt!]
+    \centering
+    \caption{ Design optimization on different main bearing configurations. \label{tab:results_MSA_MB_parametric} }
+    \renewcommand{\arraystretch}{1.2}
+    \begin{tabular}{ |l| *{5}{l|}}
+        \hline
+        - & \multicolumn{3}{|c|}{\textbf{Moment-reacting setups}} & \multicolumn{2}{|c|}{\textbf{Non-moment-reacting setups}} \\
+        \hline
+
+        $d,g,f$ & \textbf{Set 1} & \textbf{Set 2} & \textbf{Set 3} & \textbf{Set 4} & \textbf{Set 5} \\
+
+        - & \small CRB + TRB2 & \small CARB + TRB2 & \small SRB\_NL + TRB2 & \small CARB + SRB & \small SRB\_NL + SRB \\
+        \hline
+
+        % Design variables
+        $L_{h1}$ & 0.378 & 0.381 & 0.325 & 0.339 & 0.276 \\
+        $L_{12}$ & 5.000 & 5.000 & 5.000 & 2.640 & 2.648 \\
+        $D_{lss}$ & [4.264\,4.480] & [1.472\,4.731] & [1.724\,4.731] & [1.448\,1.880] & [1.455\,1.881] \\
+        $t_{lss}$ & [0.035\,0.022] & [0.293\,0.004] & [0.181\,0.004] & [0.535\,0.004] & [0.506\,0.013] \\
+        \hline
+
+        $g\_\sigma_{lss}$ & [0.20\,1.00\,0.99\,1.0] & [0.25\,0.43\,0.52\,1.0] & [0.35\,0.63\,0.67\,1.00] & [0.64\,1.0\,0.99\,1.00] & [0.56\,1.00\,1.0\,1.00] \\
+        $g\_\delta_{ang}$ & 0.040 & -0.004 & 0.005 & -0.264 & -0.265 \\
+        $g\_\delta_{defl}$ & 0.156 & 0.011 & 0.023 & 1.000 & 1.000 \\
+        $g\_L_{10}^{mb1}$ & 1.000 & 1.982 & 1.535 & 1.487 & 1.071 \\
+        $g\_L_{10}^{mb2}$ & 1.000 & 1.000 & 1.000 & 1.000 & 1.000 \\
+        % Masses
+        $m_{mb1}$ [kg] & 60\,475 & 61\,657 & 35\,500 & 44\,016 & 22\,600 \\
+        $m_{mb2}$ [kg] & 97\,015 & 96\,679 & 97\,459 & 32\,916 & 32\,955 \\
+        $m_{lss}$ [kg] & 17\,667 & 47\,416 & 32\,843 & 27\,772 & 26\,907 \\
+        \hline
+
+        % Objective
+        $f$ [kg] & 175\,156 & 205\,753 & 165\,803 & 104\,704 & 82\,462 \\
+        \hline
+    \end{tabular}
+\end{table*}
