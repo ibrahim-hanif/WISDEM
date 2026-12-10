@@ -1391,13 +1391,13 @@ class MainBearing_withDerivatives(om.ExplicitComponent):
         "TRB":
             dict(a=0.1499, b=0.0,    k=543.01, n=1.9043, c=1993.8, m=0.318,
                  max_ang=np.deg2rad(3/60), reactions=[1,1,1,0,1,1],
-                 kc=0.47083,ke=3.0580
+                 kc=1.3677e-06,ke=4.9309
                  ),
 
         "TRB2":
             dict(a=0.1541, b=0.2087, k=1442.6, n=1.8932, c=6579.9, m=0.8592,
                  max_ang=np.deg2rad((0.06+0.02)/2), reactions=[1,1,1,0,1,1],
-                 kc=0.47083,ke=3.0580
+                 kc=1.3677e-06,ke=4.9309
                  ),
     }
 
@@ -1425,7 +1425,7 @@ class MainBearing_withDerivatives(om.ExplicitComponent):
         kc,ke= data["kc"], data["ke"]       # k_tilt
         # reactions
         FREE, RIGID = 0, 1
-        mb_Reactions = np.array([FREE]*6) # ([ Rx, Ry, Rz, Rxx, Ryy, Rzz ])
+        mb_Reactions = np.array([FREE]*6, dtype=float) # ([ Rx, Ry, Rz, Rxx, Ryy, Rzz ])
         mb_Reactions[:] = data["reactions"]
         if mb_Reactions[3] == RIGID: mb_Reactions[3] = FREE # Torsional free
 
@@ -1435,6 +1435,10 @@ class MainBearing_withDerivatives(om.ExplicitComponent):
         self.face_width = face = a * D_shaft + b
         self.Cr = Cr   = (c * (D_shaft**m)) * self.kN_to_N
         self.k_tilt = k_tilt = kc * (D_shaft*1e3)**ke
+
+        # NOTE: for moment-reacting bearings (TRB*), nodal reactions use stiffness (not rigid)
+        if ("TRB" in btype) and (k_tilt > 0.0):
+            mb_Reactions[4:] = np.asarray(k_tilt).item()
 
         # mass
         if mass_user > 0:
