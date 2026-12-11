@@ -157,41 +157,61 @@ opt_openfast = opts["OpenFAST"]
 opt_DLC = opts["DLC_driver"]["DLCs"][0]
 
 #%%
-# Define Loads
+# User defines load characteristics: wind-speed, time-steps, start
 flag_loads_simple = False
-iWSrated = 3 # index @ rated wind speed (11 m/s)
-# iWSrated = [0,1,2] # prev
-startTS = 1000
-numTS = 100 # TODO: 100 for plots, 10000 for table comput cost
 
+iWSrated = 4 # index @ rated wind speed (11 m/s)
+# iWSrated = [0,1,2] # prev
+startTS = 1000 # NOTE: 1000 used for WES 2026  paper
+
+num_timesteps = np.array(
+    [1e0, 1e1, 1e2, 1e3, 1e4, 7.2e4, 1.44e5, 3.6e5]
+)   #   0   1   2   3       4   5   6       7
+numTS = int( num_timesteps[2] ) # TODO: 1e2 for plots, 1e4 for table accuracy
+
+print(f" -- # of time steps = {numTS}") # -----
+
+#%%
+# check lengths first
+lenLoads = int(S_all['Fx'][:,iWSrated].shape[0])
+
+# Lengthen the load 1-d arrays if # time steps more than length
+flag_lengthen_loads = False
+if numTS > lenLoads:
+    flag_lengthen_loads = True
+    reps = int(np.ceil(numTS / lenLoads))
+    numTS_user = numTS
+    numTS = lenLoads
+
+# segment loads for testing
 f = S_all['Fx'][startTS:startTS+numTS,iWSrated]
 Fx = np.reshape(f,(1,numTS))
-# segment loads for testing
+
 if not flag_loads_simple:
     # Forces
     Fx = np.reshape(
-        S_all['Fx'][startTS:startTS+numTS,4],
+        S_all['Fx'][startTS:startTS+numTS, iWSrated],
         (1,numTS)
         )
     Fy = np.reshape(
-        S_all['Fy'][startTS:startTS+numTS,4],
+        S_all['Fy'][startTS:startTS+numTS, iWSrated],
         (1,numTS)
         )
     Fz = -np.reshape(                          # TODO
-        S_all['Fz'][startTS:startTS+numTS,4],
+        S_all['Fz'][startTS:startTS+numTS, iWSrated],
         (1,numTS)
         )
     # Moments
     Mx = np.reshape(
-        S_all['Mx'][startTS:startTS+numTS,4],
+        S_all['Mx'][startTS:startTS+numTS, iWSrated],
         (1,numTS)
         )
     My = np.reshape(
-        S_all['My'][startTS:startTS+numTS,4],
+        S_all['My'][startTS:startTS+numTS, iWSrated],
         (1,numTS)
         )
     Mz = np.reshape(
-        S_all['Mz'][startTS:startTS+numTS,4],
+        S_all['Mz'][startTS:startTS+numTS, iWSrated],
         (1,numTS)
         )
     # OLD impl
@@ -203,6 +223,19 @@ else:
     myForces = np.ones((2,2)) * 5 #(3,2)
     Fx, Fy, Fz = myForces, myForces, myForces
     Mx, My, Mz = myForces, myForces, myForces
+
+# if lengthened
+if flag_lengthen_loads:
+    numTS = numTS_user
+    print(f" -- Lenghtening loads from len {lenLoads} -to- {numTS_user}, {reps}x.")
+    # F
+    Fx = np.repeat(Fx, reps).reshape(1,numTS)
+    Fy = np.repeat(Fy, reps).reshape(1,numTS)
+    Fz = np.repeat(Fz, reps).reshape(1,numTS)
+    # M
+    Mx = np.repeat(Mx, reps).reshape(1,numTS)
+    My = np.repeat(My, reps).reshape(1,numTS)
+    Mz = np.repeat(Mz, reps).reshape(1,numTS)
 
 #%%[markdown]
 # ### Define type of ANALYSIS_TYPE
@@ -269,7 +302,7 @@ M_mb2_beam_norm = np.hypot(M_mb2_beam[0,0,:], M_mb2_beam[1,0,:])
 # --- 
 t1_beam = time.time()
 
-print(f"Beam analysis for {numTS:.0e} time steps: {t1_beam - t0_beam:.3e} seconds")
+print(f"Beam analysis for {numTS:.1e} time steps: {t1_beam - t0_beam:.3e} seconds")
 
 #%%[markdown]
 # ### `pyFrame3DD` computation for mb* loads
@@ -630,36 +663,76 @@ print("MB2 moment PyFrame:   ", M_mb2_myframe[1:3, iTS])
 #%%
 # Compare computational time for different number of timesteps
 
-num_timesteps = np.array([1e0, 1e1, 1e2, 1e3, 1e4, 7.2e4, 1e5, 3.6e5])
 eps = float(np.finfo(np.float64).eps)
-time_beam = np.array([0.0, 0.0, 0.0, 1.054e-3, 0.003, 0.01, 0.012, 0.028])
-time_frame = np.array([0.023, 0.047, 0.245, 1.8275, 19.528, 149.395, 224.399, 830.967])
-time_hub = np.array([0.056, 0.197, 1.744, 18.214, 208.951, 1500.0])
+
+# 1. beam-based analytical model:
+time_beam = np.array(
+    [
+        [1.e-3, 0.0, 0.0, 0.0, 0.0],
+        [9.997e-04, 9.990e-04, 0.0, 0.0, 9.995e-04],
+        [0.0, 9.997e-04, 9.985e-04, 0.0, 9.997e-04],
+        [1.404e-03, 1.007e-03, 0.0, 1.002e-03, 1.004e-03],
+        [2.000e-03, 2.000e-03, 9.947e-04, 3.000e-03, 2.000e-03],
+        [0.01, 1.099e-02, 8.131e-03, 6.999e-03, 8.507e-03],
+        [2.496e-02, 1.965e-02, 2.578e-02, 2.140e-02, 2.531e-02],
+        [5.043e-02, 4.877e-02, 4.760e-02, 4.854e-02, 4.739e-02]
+     ]
+)
+time_beam_mean = time_beam.mean(1)
+label_beam = "proposed analytical eqs. (EB-beam)" # proposed analytical eqs. (EB-beam)
+
+# 2. pyframe3dd model:
+time_frame = np.array(
+    [
+        [2.910e-01, 1.825e-01, 1.582e-01, 1.584e-01, 1.723e-01],
+        [1.779e-01, 1.956e-01, 1.882e-01, 2.074e-01, 2.823e-01],
+        [3.916e-01, 7.714e-01, 3.928e-01, 3.882e-01, 3.698e-01],
+        [2.387e+00, 2.115e+00, 2.083e+00, 2.061e+00, 2.348e+00],
+        [2.169e+01, 2.042e+01, 2.115e+01, 2.081e+01, 2.300e+01],
+        [149.395, 1.905e+02, 1.547e+02, 1.678e+02, 1.654e+02],
+        [3.284e+02]*5,
+        [1.127e+03]*5,
+    ]
+)
+time_frame_mean = time_frame.mean(1)
+label_frame = "structural solver (pyFrame)"
+
+# 3. Hub_* (not used)
+time_hub = np.array(
+    [
+        [0.056],
+        [0.197],
+        [1.744],
+        [18.214],
+        [208.951],
+        [1500.0]
+    ]
+)
 
 # Plot computational time against the number of timesteps
-fig, axs = plt.subplots(2,1,figsize=(10, 8))
+fig, axs = plt.subplots(2,1,figsize=(11, 9))
 
 # 1. linear - log plot
 ax1 = axs[0]
 ax1.plot(
     num_timesteps,
-    time_frame,
+    time_frame_mean,
     marker="o",
     color="k",
     linestyle="--",
     linewidth=3,
     markersize=10,
-    label="structural solver (pyFrame)"
+    label=label_frame
 )
 ax1.plot(
     num_timesteps,
-    time_beam,
+    time_beam_mean,
     marker="o",
     color="#00D400",
     linewidth=4,
     markersize=10,
     alpha=0.7, # transparent
-    label="proposed analytical eqs. (EB-beam)"
+    label=label_beam
 )
 
 ax1.set_xscale("log")
@@ -732,13 +805,13 @@ num_interp = np.logspace(
 
 time_frame_interp = loglog_interp(
     num_timesteps,
-    time_frame,
+    time_frame_mean,
     num_interp
 )
 
 time_beam_interp = loglog_interp(
     num_timesteps,
-    time_beam,
+    time_beam_mean,
     num_interp
 )
 
@@ -752,24 +825,24 @@ ax2 = axs[1]
 # Original data
 ax2.plot(
     num_timesteps,
-    time_frame,
+    time_frame_mean,
     marker="o",
     color="k",
     linestyle="--",
     linewidth=3,
     markersize=10,
-    label="structural solver (pyFrame)"
+    label=label_frame
 )
 
 ax2.plot(
     num_timesteps,
-    time_beam,
+    time_beam_mean,
     marker="o",
     color="#00D400",
     linewidth=4,
     markersize=10,
     alpha=0.7,
-    label="proposed analytical eqs. (EB-beam)"
+    label=label_beam
 )
 
 
@@ -814,15 +887,15 @@ def loglog_slope(x1, x2, y1, y2):
 p_frame = loglog_slope(
     x1=num_timesteps[-4],
     x2=num_timesteps[-1],
-    y1=time_frame[-4],
-    y2=time_frame[-1]
+    y1=time_frame_mean[-4],
+    y2=time_frame_mean[-1]
 )
 
 p_beam = loglog_slope(
     x1=num_timesteps[-4],
     x2=num_timesteps[-1],
-    y1=time_beam[-4],
-    y2=time_beam[-1]
+    y1=time_beam_mean[-4],
+    y2=time_beam_mean[-1]
 )
 
 
@@ -960,15 +1033,17 @@ add_scaling_triangle(
     color="#00A500",
 )
 
-
-ax2.set_xscale("log")
-ax2.set_yscale("log")
 ax2.set_title(
-    "Log-log trend and scaling exponent" + r" ($t \sim N^p$)",
+    "Log-log trend & scaling exponent" + r" ($t \sim N^p$)",
     y=1.02
 )
+
+ax2.set_xscale("log")
 ax2.set_xlabel("Number of timesteps, $N$")
+
+ax2.set_yscale("log")
 ax2.set_ylabel("Comput. time, " +r"$t$"+ " [s]")
+ax2.set_yticks([1e-4, 1e-2, 1e0, 1e2, 1e4])
 
 ax2.grid(
     True,
