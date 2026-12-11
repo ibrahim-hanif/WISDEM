@@ -80,6 +80,7 @@ if param_for_study.lower()=="ldd": MaxIter=5 * 5
 else: MaxIter=5 * 4
 
 # Loading `openFAST` hub loads from a saved file
+script_dir = os.path.dirname(os.path.abspath(__file__))
 # TODO: dont even need to do this now, coz `Load_Own_Hub_Loads` component does it internally and outputs the needed loads for the DT component. So, can just set `own_hub_loads=True` in `modelling_options` and not worry about loading the loads here in the script. JazakumAllahu khayr.
 part_loads = True 
 load_fls_loads = False
@@ -87,15 +88,18 @@ load_fls_loads = False
 # True: part loads (72e3,11) (20 Hz sampled, 60mins)
 dir_loads = "M:\\Vasudev_Gupta\\outputs_mainshaft_loads"
 loc_all_loads_mat_file = os.path.join(dir_loads, "hub_loads_M4W.mat")
+# SIMA loads
+# - below: both are the same; 1st. in C: main folder, 2nd. coopy for reproducability
 if "sima" in suffix:
-    loc_all_loads_mat_file = "C://SIMA_M4W_loads//all_main_shaft_loads.mat"
+    # loc_all_loads_mat_file = "C:\\SIMA_M4W_loads\\all_main_shaft_loads.mat"
+    loc_all_loads_mat_file = os.path.join( script_dir, "all_main_shaft_loads.mat")
+# UNUSED below:
 loc_FLS_loads_mat_file = os.path.join(dir_loads, "mainshaft_loads_FLS_full.mat")
 loc_ULS_loads_mat_file = os.path.join(dir_loads, "mainshaft_loads_ULS.mat")
 
 #%%
 # ### Defining results directory and files
 results_dir = "02_results"
-script_dir = os.path.dirname(os.path.abspath(__file__))
 results_path = os.path.join(script_dir, results_dir)
 os.makedirs(results_path, exist_ok=True)
 
