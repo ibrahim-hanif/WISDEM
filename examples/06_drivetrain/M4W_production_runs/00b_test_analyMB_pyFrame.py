@@ -244,6 +244,7 @@ if flag_lengthen_loads:
 # anaString = "MomentReactingFrame_nonAnalyBeam"; ANALYSIS_TYPE = 1
 anaString = "MomentReacting"; ANALYSIS_TYPE = 2
 # anaString = "nonMomentReacting"; ANALYSIS_TYPE = 3
+# anaString = "Rigid"; ANALYSIS_TYPE = 4
 
 #%%[markdown]
 # ### Compare mb* loads (F,M) btw analy_*(s) (and Hub_* `pyFrame3DD`)
@@ -285,7 +286,10 @@ EI = E_lss*I_lss
 # -- bearing torsional stiffness (Nm/rad)
 k_tilt_saved = eval( var_dict['mb_fls.k_mb2'] ) # NOTE: = power-law fit estimate (below)
 
-if ANALYSIS_TYPE == 2: k_tilting = k_tilt_saved
+if ANALYSIS_TYPE == 2:
+    k_tilting = k_tilt_saved
+elif ANALYSIS_TYPE == 4:
+    k_tilting = np.inf
 else: k_tilting = 0.0
 # lambda
 lam = (k_tilting*L_12)/(3*EI); print(f" -- lam = {lam}")
@@ -392,6 +396,8 @@ if ANALYSIS_TYPE in [1,2]:
                     1.0,1.0,1.0, # 
                     0.0,k_tilt_saved,k_tilt_saved
                 ]
+elif ANALYSIS_TYPE == 4:
+    mb2_Reactions = [1.0,1.0,1.0, 0.0,1.0,1.0]
 else:
     mb2_Reactions = [1.0,1.0,1.0, 0.0,0.0,0.0]
 
@@ -613,7 +619,7 @@ for iF in range(numTS):
     # - mb2
     F_mb2_myframe[:3,iF] = np.array([np.abs(reactions.Fx[iDLC, 1]), reactions.Fy[iDLC, 1], reactions.Fz[iDLC, 1]])
     # MB2 moments
-    if ANALYSIS_TYPE == 3: # moment reactions
+    if ANALYSIS_TYPE in [3, 4]: # moment reactions
         M_mb2_myframe[:3,iF] = np.array(
             [reactions.Mxx[iDLC, 1], reactions.Myy[iDLC, 1], reactions.Mzz[iDLC, 1]]
         )
@@ -1080,7 +1086,11 @@ elif ANALYSIS_TYPE == 2:
     clr_Beam = "#00D400" #clrs_m4w['Red']
 
 elif ANALYSIS_TYPE == 3:
-    lstAnaType = ["proposed MR "+r"$(k_{\theta}=0)$","non-MR"]
+    lstAnaType = ["proposed MR "+r"$(k_{\theta}=0)$","free node"]
+    clr_Beam = "#00CDD4" #clrs_m4w['Red']
+
+elif ANALYSIS_TYPE == 4:
+    lstAnaType = ["proposed MR "+r"$(k_{\theta}=\infty)$","rigid node"]
     clr_Beam = "#00CDD4" #clrs_m4w['Red']
 # -------------------------
 # options: Journal polish
