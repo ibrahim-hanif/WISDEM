@@ -1872,6 +1872,9 @@ def solve_bearing_system(M,F, L_h1,L_12,delta, G,EI,k):
     RB = - G - F - RA
     # Rotation at B from beam slope relation -> Bearing moment
     MB = (lamL*RA) + MB0 # derived from first-principles    # eq.3
+    # --- if k == inf:
+    if np.isclose(k, np.inf):
+        MB = ((M+(F*L_h1))/2) + (G*delta)
     return RA, RB, MB
 
 def analytical_MBforces_EBbeam(
