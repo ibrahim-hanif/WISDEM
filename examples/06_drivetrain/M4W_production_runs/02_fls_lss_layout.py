@@ -50,13 +50,14 @@ from wisdem.commonse.cross_sections import Tube
 import Drive4Wind.utilities.utilities_drivetrain as utilsDT
 
 # %%
-# ### Define flags
+# ### Define flags (TODO: user defined, based on case being analysed)
 suffix = "_sima" # _noMBfls
 # 1. "_m4w"
 # 2. "_m4w_noMBfls"
 # 3. "_sima"            # NOTE: GRADIENT BASED (SLSQP)
 # 4. "_sima_gfo"        # NOTE: GRADIENT FREE  (LN_COBYLA)
 # 5. "_sima_noMBfls"
+# 6. "_sima_doe"        # NOTE: DOE (LHS)
 
 # post-processing results
 make_xdsm, xdsm_type = False, "html"       # html-show or detailed pdf
@@ -65,17 +66,24 @@ plot_cases = True      #NOTE: saved, not changing now (commented)
 flag_scaling_show_browser = False
 flag_save_new_data = False
 flag_load_from_data = True
+flag_save_doe_data = False
 
 # Optimization flags
-flag_opt_GBO = False     # GBO: gradient based optimizer
-flag_DOE = False        # DOE: design of experiments
-flag_opt_GFO = False    # GFO: gradient free optimizer
+# -- GBO: gradient based optimizer
+flag_opt_GBO = False
+# -- GFO: gradient free optimizer
+flag_opt_GFO = False
+# -- DOE: design of experiments
+flag_DOE = False
+DOE_NUM_SAMPLES = 4
 
 # Parametric study
 flag_study_parametric = False
-param_for_study = "MB".lower() # "MB" (types) / "LDD" (MS' L_*)
+param_for_study = "LDD".lower() # "MB" (types) / "LDD" (desvars of system)
 meth_Peq = "DEL".lower()        # Method: "LRD" or "DEL"
 
+
+# -------------------------------------------------
 if param_for_study.lower()=="ldd": MaxIter=5 * 5
 else: MaxIter=5 * 4
 
@@ -121,6 +129,11 @@ loc_xdsm = os.path.join(results_path, 'xdsm_02')
 
 loc_DOEcsv_MBtype = os.path.join(results_path, "DOE_MBtype_test.csv")
 loc_latex_DOE_MBtype = os.path.join(results_path, "DOE_MBtype_test.tex")
+
+# - DOE on desvars
+loc_doe_csv_data = os.path.join( results_path,
+        f"DOE_desvars{suffix}-samples_{DOE_NUM_SAMPLES}.csv"
+        )
 
 # Record results?
 if record_cases:
@@ -411,10 +424,28 @@ elif flag_opt_GFO:
 
 elif flag_DOE: #NOTE: running 194 mins! on my PC for 10 levels x 4 DVs (khayr insha'Allah)
                # TAKES HOUR(S), with just 10 levels !!!!!!!!!!!! why?
-    print("=== running DOE ===")
-    prob.driver = om.DOEDriver(om.FullFactorialGenerator(levels=10))
-    recorder = om.SqliteRecorder( loc_doe )
-    prob.driver.add_recorder( recorder )
+    # NOTE: OLD ----
+    # print("=== running DOE ===")
+    # prob.driver = om.DOEDriver(om.FullFactorialGenerator(levels=10))
+    # recorder = om.SqliteRecorder( loc_doe )
+    # prob.driver.add_recorder( recorder )
+    # ----
+
+    print(f"=== running DOE: {DOE_NUM_SAMPLES} samples ===\n")
+
+    prob.driver = om.DOEDriver(
+        om.LatinHypercubeGenerator(
+            samples=DOE_NUM_SAMPLES,
+            criterion="centermaximin"
+            )
+    )
+
+    if record_cases:
+        recorder = om.SqliteRecorder(loc_cases)
+        prob.driver.add_recorder(recorder)
+
+        # recorder.record_viewer_data = False
+        # prob.driver.recording_options["includes"] = ["*"]
 
 else:
     print("=== running analysis only (`run_model()`) ===")
@@ -427,6 +458,14 @@ BOUNDS_DESVARS = { # TODO user defined
     "lss_diameter": (1.0, 5.0),
     "lss_wall_thickness": (4e-3, 0.6),
 }
+
+CONSTRAINTS_LIST = [
+    "constr_lss_vonmises",
+    "constr_shaft_angle",
+    "constr_shaft_deflection",
+    "constr_L10_mb1",
+    "constr_L10_mb2"
+]
 
 if flag_opt_GBO or flag_opt_GFO or flag_DOE:
     # Add objective
@@ -451,7 +490,7 @@ if flag_opt_GBO or flag_opt_GFO or flag_DOE:
         ref=1.0, ref0=BOUNDS_DESVARS["lss_wall_thickness"][0]
     ) #DONE: scaled so driver sees lb=0, ub=1 (why? 0.05 causes probs)
 
-    if flag_DOE: pass # DOE: no constraints
+    # if flag_DOE: pass # DOE: no constraints
     
     # Add constraints
     
@@ -721,7 +760,7 @@ om.n2(prob, outfile=loc_n2, show_browser=True);
 
 t0 = time.time()
 
-if flag_opt_GBO or flag_DOE:
+if flag_opt_GBO:
     # Run GBO or DOE
     # main GBO
     prob.model.approx_totals() # TODO.
@@ -731,6 +770,10 @@ elif flag_opt_GFO:
     # Run the GFO
     prob.run_driver()
     print( f" . NLopt LN_COBYLA iter count: {prob.driver.iter_count}" )
+
+elif flag_DOE:
+    # Run DOE
+    prob.run_driver()
 
 else:
     # Run the analysis
@@ -799,6 +842,78 @@ prob.driver.scaling_report(
 );
 #%%
 if flag_save_new_data: save_data(loc_save_data, prob)
+
+#%%[markdown]
+# ### Create XDSM diagram using pyXDSM
+# 1. create of the problem defined above called 'prob'
+# 2. create like that shown in its docs: https://mdolab-pyxdsm.readthedocs-hosted.com/examples.html
+#%%
+if make_xdsm:
+    # reference docs code
+    from pyxdsm.XDSM import XDSM, OPT, SOLVER, FUNC, LEFT, RIGHT
+
+    # Change `use_sfmath` to False to use computer modern
+    x = XDSM(use_sfmath=True)
+
+    #           "alias", FUNC in-build, "display text"
+    x.add_system("opt", OPT, r"\text{Optimizer}")
+    x.add_system("mat", FUNC, "Materials")
+    x.add_system("gear", FUNC, "Gearbox")
+    x.add_system("layout", FUNC, "Layout")
+    x.add_system("bear1", FUNC, "MB1")
+    x.add_system("bear2", FUNC, "MB2")
+    x.add_system("lss", FUNC, "LSS")
+    x.add_system("mb_fls", FUNC, "FLS\_MBs")
+    # x.add_system("misc", FUNC, "Miscellanous")
+    x.add_system("nac", FUNC, "System\_Adder")
+    # inputs
+    x.add_input("mat", "properties")
+    x.add_input("gear", "dimensions")
+    x.add_input("lss", "F^{max}, M^{max}")
+    x.add_input("mb_fls", "\mathbf{F}, \mathbf{M}")
+    # connect all components to the design variables "d"
+    dvs = "\mathbf{d}"
+    # x.connect("opt", "mat", dvs)
+    # x.connect("opt", "gear", dvs)
+    x.connect("opt", "layout", dvs)
+    x.connect("opt", "bear1", dvs)
+    x.connect("opt", "bear2", dvs)
+    x.connect("opt", "lss", dvs)
+    x.connect("opt", "mb_fls", dvs)
+    # x.connect("opt", "misc", dvs) # TODO not connect, means rmv from prob?
+    # x.connect("opt", "nac", dvs)
+    # connect between components
+    x.connect("mat", "lss", "properties")
+    x.connect("mat", "mb_fls", "E")
+    x.connect("gear", "layout", "L_{gearbox}")
+    x.connect("layout", "bear1", "D_{mb1}")
+    x.connect("layout", "bear2", "D_{mb2}")
+    x.connect("layout", "mb_fls", "D_{mb2},t_{mb2}")
+    # x.connect("bear1", "bear2")
+    x.connect("bear1", "lss", "fw, \mathbf{r}")
+    x.connect("bear2", "lss", "fw, \mathbf{r}")
+    x.connect("bear1", "mb_fls", "C")
+    x.connect("bear2", "mb_fls", "C, X, Y, k, p")
+    x.connect("gear", "lss", "m_{carrier}")
+    x.connect("gear", "mb_fls", "m_{carrier}")
+    # -- to nac
+    x.connect("layout", "nac", "m_{lss}")
+    x.connect("bear1", "nac", "m_{mb1}")
+    x.connect("bear2", "nac", "m_{mb2}")
+    # constraints
+    constr = "\mathbf{g}"
+    x.connect("lss","opt", "g\_\sigma, g\_\sigma_{defl}, g\_\sigma_{ang}, g\_L_{h1,mb1}, g\_L_{12,mbs}")
+    x.connect("mb_fls","opt", "g\_L_{10}^{mb1}, g\_L_{10}^{mb2}")
+    # objective
+    x.connect("nac","opt", "m_{msa}")
+    # outputs
+    x.add_output("opt", dvs+"^*", side=LEFT)
+    x.add_output("lss", constr+"^*", side=LEFT)
+    x.add_output("mb_fls", constr+"\_L_{10}^*", side=LEFT)
+    x.add_output("nac", "f^*", side=LEFT)
+    # write
+    x.write(outdir=results_path,file_name="xdsm")
+
 # ===============================================================
 
 #%%[markdown]
@@ -933,16 +1048,81 @@ if record_cases and plot_cases:
 # 1. for LDD 'inconsistency' check
 # 2. for MB types / layout optimization
 # - vary DVs over a grid, and record outputs
-#%%
-s_Lh1 = BOUNDS_DESVARS["L_h1"][1] / 4
-s_L12 = BOUNDS_DESVARS["L_12"][1] / 4
 
-steps_L = [# L_h1, L_12
-            (s_Lh1,     s_L12),
-            (s_Lh1*3,   s_L12),
-            (s_Lh1,     s_L12*3),
-            (s_Lh1*3,   s_L12*3)
-]
+
+#%%
+# Function to generate DOE samples
+from scipy.stats import qmc
+
+def generate_mbsa_multistart_samples(
+    DOE_NUM_SAMPLES,
+    bounds=BOUNDS_DESVARS,
+    seed=42,
+):
+    """
+    Generate LHS starting points for multi-start MBSA optimization.
+
+    Returns
+    -------
+    samples : dict
+        {
+            'L': [(L_h1, L_12), ...],
+            'D': [(D_1, D_2), ...],
+            't': [(t_1, t_2), ...],
+        }
+    """
+
+    # Variable pairs and their corresponding bounds
+    pairs = {
+        'L': ('L_h1', 'L_12'),
+        'D': ('lss_diameter', 'lss_diameter'),
+        't': ('lss_wall_thickness', 'lss_wall_thickness'),
+    }
+
+    samples = {}
+
+    for i, (key, variables) in enumerate(pairs.items()):
+
+        # Bounds for the two variables
+        pair_bounds = np.array([
+            bounds[var] for var in variables
+        ])
+
+        # Independent LHS sampler for each pair
+        sampler = qmc.LatinHypercube(
+            d=2,
+            seed=seed + i,
+        )
+
+        lhs = sampler.random(n=DOE_NUM_SAMPLES)
+
+        # Scale samples to physical bounds
+        lhs_scaled = qmc.scale(
+            lhs,
+            pair_bounds[:, 0],
+            pair_bounds[:, 1],
+        )
+
+        samples[key] = [
+            tuple(row) for row in lhs_scaled
+        ]
+
+    return samples
+
+#%%
+# Generate DOE samples
+doe_samples = generate_mbsa_multistart_samples(
+    DOE_NUM_SAMPLES=DOE_NUM_SAMPLES,
+    seed=42,
+)
+
+print(doe_samples)
+
+#%%
+# Perform DOE
+which_desvar = "L" # L or D or t | TODO: user defined
+
+steps_DV = doe_samples[ which_desvar ]
 
 if flag_study_parametric and flag_opt_GBO:
     print("===== parametric study =====")
@@ -965,21 +1145,21 @@ if flag_study_parametric and flag_opt_GBO:
 
         # TODO: make grid later ?
         # inputs: param vary stepping values
-        # steps_L_h1 = np.array([2.0,4.0])
-        # steps_L_12 = np.array([1.2,7.0])
-        # steps_lss_diameter = np.array([[1.0,4.0],[1.0,4.0]])
-        # steps_lss_wall_thickness = np.array([[0.1,0.3],[0.1,0.3]])
+        # steps_DV_h1 = np.array([2.0,4.0])
+        # steps_DV_12 = np.array([1.2,7.0])
+        # steps_DVss_diameter = np.array([[1.0,4.0],[1.0,4.0]])
+        # steps_DVss_wall_thickness = np.array([[0.1,0.3],[0.1,0.3]])
 
-        print("- L values: ", steps_L);
+        print("- DV values: ", steps_DV);
         # length: total num of param varying steps
-        len_steps = len(steps_L)
+        len_steps = len(steps_DV)
 
         # # Recorded cases: convergence for each parameter in study
         if record_cases:
             # each's recorded cases: save loc and dict
             # TODO: change file name based on analy: ldd or del
             loc_cases_all = [
-                "case_"+meth_Peq+"_set_" + str(i) + ".sql" for i in range(
+                "case_"+meth_Peq+"_"+which_desvar+"_set_" + str(i) + ".sql" for i in range(
                     1,len_steps+1)
                 ]
             # all's
@@ -1001,13 +1181,9 @@ if flag_study_parametric and flag_opt_GBO:
         len_dv = int(val.size)
         outs_recorded[key] = np.zeros( (len_steps, len_dv) )
     # - constr
-    lst_constr_user = [
-        "constr_L10_mb1", "constr_L10_mb2", "constr_lss_vonmises",
-        "constr_shaft_angle", "constr_shaft_deflection"
-        ]
     lst_constr = prob.driver.get_constraint_values()
     for key, val in lst_constr.items():
-        if key in lst_constr_user:
+        if key in CONSTRAINTS_LIST:
             len_constr = int(val.size)
             # print(key, len_constr) # debugging
             outs_recorded[key] = np.zeros( (len_steps, len_constr) )
@@ -1043,7 +1219,9 @@ if flag_study_parametric and flag_opt_GBO:
 
             if record_cases:
                 # loc: define for this iter
-                loc_case_i = os.path.join(results_path, loc_cases_all[i])
+                loc_case_i = os.path.join(
+                    results_path, "cases_doe", loc_cases_all[i]
+                    )
                 if os.path.exists( loc_case_i ):
                     os.remove( loc_case_i )
                 # driver: change recorder; TODO: problematic with saved sql files
@@ -1054,10 +1232,19 @@ if flag_study_parametric and flag_opt_GBO:
             # prob["bear1.bearing_type"] = "CRB"
             # prob["bear2.bearing_type"] = "TRB2"
             # set L val
-            set_Ls = steps_L[i]
-            print(f"=== value of L: {set_Ls} ===")
-            prob["L_h1"] = set_Ls[0]
-            prob["L_12"] = set_Ls[1]
+            set_DVs = steps_DV[i]
+            print(f"=== value of DV: {set_DVs} ===")
+            
+            if which_desvar.lower() == "l":    
+                prob["L_h1"] = set_DVs[0]
+                prob["L_12"] = set_DVs[1]
+            
+            elif which_desvar.lower() == "d":    
+                prob["lss_diameter"] = np.array([set_DVs[0], set_DVs[1]])
+
+            elif which_desvar.lower() == "t":    
+                prob["lss_wall_thickness"] = np.array([set_DVs[0], set_DVs[1]])
+            
             print("---------- v ----------")
         
         # redef ? dia/thick :
@@ -1094,6 +1281,219 @@ if flag_study_parametric and flag_opt_GBO:
 #%%
 # print outputs dict
 print(outs_recorded);
+
+# %%
+# plot 2D optim path
+if (param_for_study.lower() == "ldd") and (
+    record_cases and plot_cases):
+    print(" NOTE: 2D multi-start converg plot for testing now; not being saved")
+    # -------------------------
+    # Figure
+    # -------------------------
+    fig, ax = plt.subplots(figsize=(7,7))
+
+    for i, res in enumerate(results_list_of_dicts):
+
+        # Extract & squeeze
+        if which_desvar.lower() == "l":
+            L_h1 = res['L_h1'].squeeze()
+            L_12 = res['L_12'].squeeze()
+        elif which_desvar.lower() == "d":
+            L_h1 = res['lss_diameter'][:,0].squeeze()
+            L_12 = res['lss_diameter'][:,1].squeeze()
+        elif which_desvar.lower() == "t":
+            L_h1 = res['lss_wall_thickness'][:,0].squeeze()
+            L_12 = res['lss_wall_thickness'][:,1].squeeze()
+
+        # Path (iterations)
+        ax.plot(
+            L_h1,
+            L_12,
+            color='0.7',
+            linewidth=2.0,
+            zorder=1
+        )
+
+        # Intermediate points
+        ax.scatter(
+            L_h1[:-1],
+            L_12[:-1],
+            color='0.7',
+            s=26,
+            zorder=2
+        )
+
+        # Starting point
+        ax.scatter(
+            L_h1[0],
+            L_12[0],
+            color = clrs_m4w["Aqua"],
+            s=100,
+            zorder=4,
+            label='Start' if i == 0 else None
+        )
+
+        # Final (converged) point
+        ax.scatter(
+            L_h1[-1],
+            L_12[-1],
+            color = clrs_m4w["Dark_Blue"],
+            marker='x',
+            s=100,
+            zorder=4,
+            label='Converged' if i == 0 else None
+        )
+
+    # -------------------------
+    # Axes formatting
+    # -------------------------
+    if which_desvar.lower() == "l":
+        ax.set_xlabel(r'$L_{h1}\ \mathrm{[m]}$')
+        ax.set_ylabel(r'$L_{12}\ \mathrm{[m]}$')
+    elif which_desvar.lower() == "d":
+        ax.set_xlabel(r'$D_{lss,1}\ \mathrm{[m]}$')
+        ax.set_ylabel(r'$D_{lss,2}\ \mathrm{[m]}$')
+    elif which_desvar.lower() == "t":
+        ax.set_xlabel(r'$t_{lss,1}\ \mathrm{[m]}$')
+        ax.set_ylabel(r'$t_{lss,2}\ \mathrm{[m]}$')
+
+    ax.grid(True)
+    ax.legend(loc='best')
+    # supported values are 'best', 'upper right', 'upper left', 'lower left', 'lower right', 'right', 'center left', 'center right', 'lower center', 'upper center', 'center'
+    # ax.set_title('2D optimization convergence path')
+    
+    # -------------------------
+    # Final layout
+    plt.tight_layout()
+    # -------------------------
+    # Save plot
+    plot_path = os.path.join(results_path,
+        "multiStart_optim_path"+suffix+"_"+meth_Peq+"_"+which_desvar+".png")
+    # plt.savefig(plot_path) # NOTE: saved, so don't change now 
+    
+    plt.show()
+
+# %%
+# plot 3D optim path
+if (param_for_study.lower() == "ldd") and (
+    record_cases and plot_cases):
+    print(" NOTE: 3D multi-start converg plot for testing now; not being saved")
+    print("NOTE: matplotlib [Bug]: zlabel on 3D axes cut off when using `%matplotlib inline` in Jupyter #28117")
+    # imports
+    from mpl_toolkits.mplot3d import Axes3D  # noqa: F401
+    # -------------------------
+    # Figure
+    # -------------------------
+    fig = plt.figure(figsize=(9,8))
+    ax = fig.add_subplot(111, projection='3d')
+
+    for i, res in enumerate(results_list_of_dicts):
+
+        # Extract & squeeze
+        if which_desvar.lower() == "l":
+            L_h1 = res['L_h1'].squeeze()
+            L_12 = res['L_12'].squeeze()
+        elif which_desvar.lower() == "d":
+            L_h1 = res['lss_diameter'][:,0].squeeze()
+            L_12 = res['lss_diameter'][:,1].squeeze()
+        elif which_desvar.lower() == "t":
+            L_h1 = res['lss_wall_thickness'][:,0].squeeze()
+            L_12 = res['lss_wall_thickness'][:,1].squeeze()
+        
+        m_msa = res['msa_mass'].squeeze()
+        msa_scale = 1e4  # 1e3: kg -> tonnes
+        m_msa = m_msa / msa_scale # z_plot
+
+        # Trajectory
+        ax.plot(
+            L_h1,
+            L_12,
+            m_msa,
+            color='0.7',
+            linewidth=2.0,
+            zorder=1
+        )
+
+        # Intermediate points
+        ax.scatter(
+            L_h1[:-1],
+            L_12[:-1],
+            m_msa[:-1],
+            color='0.7',
+            s=26,
+            zorder=2
+        )
+
+        # Starting point
+        ax.scatter(
+            L_h1[0],
+            L_12[0],
+            m_msa[0],
+            color = clrs_m4w["Aqua"],
+            s=120,
+            zorder=3,
+            label='Start' if i == 0 else None
+        )
+
+        # Label start with set number
+        ax.text(
+            L_h1[0],
+            L_12[0],
+            m_msa[0],
+            f'{i+1}',
+            # fontsize=16,
+            color='k'
+        )
+
+        # Converged point
+        ax.scatter(
+            L_h1[-1],
+            L_12[-1],
+            m_msa[-1],
+            color = clrs_m4w["Dark_Blue"],
+            marker='x',
+            s=200,
+            zorder=4,
+            depthshade=False,
+            label='Converged' if i == 0 else None
+        )
+
+    # -------------------------
+    # Axes formatting
+    # -------------------------
+    if which_desvar.lower() == "l":
+        ax.set_xlabel(r'$L_{h1}\ \mathrm{[m]}$', labelpad=20)
+        ax.set_ylabel(r'$L_{12}\ \mathrm{[m]}$', labelpad=16)
+    elif which_desvar.lower() == "d":
+        ax.set_xlabel(r'$D_{lss,1}\ \mathrm{[m]}$', labelpad=20)
+        ax.set_ylabel(r'$D_{lss,2}\ \mathrm{[m]}$', labelpad=16)
+    elif which_desvar.lower() == "t":
+        ax.set_xlabel(r'$t_{lss,1}\ \mathrm{[m]}$', labelpad=20)
+        ax.set_ylabel(r'$t_{lss,2}\ \mathrm{[m]}$', labelpad=16)
+    ax.set_zlabel(
+        r'$m_{\mathrm{MSA}}\ \cdot 10 ~\mathrm{[t]}$', labelpad=10
+        )
+
+    # ax.set_title('3D optimization convergence path')
+    ax.legend(loc='best')
+
+    # -------------------------
+    # Final layout
+    plt.tight_layout()
+    # -------------------------
+    # rotate view (via camera angles)
+    # def: (30,-60), print(ax.elev, ax.azim)
+    # lrd: (40,-60)
+    if meth_Peq=="del": ax.view_init(elev=20, azim=-30)
+    # plt.ion() # interactive
+    # ------------------------
+    # Save plot
+    plot_path = os.path.join(results_path,
+        "multiStart3D_optim_path"+suffix+"_"+meth_Peq+"_"+which_desvar+".png")
+    # plt.savefig(plot_path) # NOTE: saved, so don't change now 
+
+    plt.show()
+# =============================================================
 
 #%%
 # # save in to df and csv
@@ -1341,8 +1741,7 @@ def csv_to_latex(csv_file, tex_file):
 # Main
 # --------------------------------------------------
 
-if __name__ == "__main__":
-
+if __name__ == "__main__" and (param_for_study.lower() == "mb"):
     csv_to_latex(
         csv_file=loc_DOEcsv_MBtype,
         tex_file=loc_latex_DOE_MBtype
@@ -1471,265 +1870,6 @@ if __name__ == "__main__":
        [110989.74197747],
        [110960.89312755]])}
 """
-# %%
-# plot 2D optim path
-if (param_for_study.lower() == "ldd") and (
-    record_cases and plot_cases):
-    print(" NOTE: 2D multi-start converg plot for testing now; not being saved")
-    # -------------------------
-    # Figure
-    # -------------------------
-    fig, ax = plt.subplots(figsize=(7,7))
-
-    for i, res in enumerate(results_list_of_dicts):
-
-        # Extract & squeeze
-        L_h1 = res['L_h1'].squeeze()
-        L_12 = res['L_12'].squeeze()
-
-        # Path (iterations)
-        ax.plot(
-            L_h1,
-            L_12,
-            color='0.7',
-            linewidth=2.0,
-            zorder=1
-        )
-
-        # Intermediate points
-        ax.scatter(
-            L_h1[:-1],
-            L_12[:-1],
-            color='0.7',
-            s=26,
-            zorder=2
-        )
-
-        # Starting point
-        ax.scatter(
-            L_h1[0],
-            L_12[0],
-            color = clrs_m4w["Aqua"],
-            s=100,
-            zorder=4,
-            label='Start' if i == 0 else None
-        )
-
-        # Final (converged) point
-        ax.scatter(
-            L_h1[-1],
-            L_12[-1],
-            color = clrs_m4w["Dark_Blue"],
-            marker='x',
-            s=100,
-            zorder=4,
-            label='Converged' if i == 0 else None
-        )
-
-    # -------------------------
-    # Axes formatting
-    # -------------------------
-    ax.set_xlabel(r'$L_{h1}\ \mathrm{[m]}$')
-    ax.set_ylabel(r'$L_{12}\ \mathrm{[m]}$')
-
-    ax.grid(True)
-    ax.legend(loc='center')
-    # supported values are 'best', 'upper right', 'upper left', 'lower left', 'lower right', 'right', 'center left', 'center right', 'lower center', 'upper center', 'center'
-    # ax.set_title('2D optimization convergence path')
-    
-    # -------------------------
-    # Final layout
-    plt.tight_layout()
-    # -------------------------
-    # Save plot
-    plot_path = os.path.join(results_path,
-        meth_Peq+"_multiStart_optim_path"+suffix+".png")
-    # plt.savefig(plot_path) # NOTE: saved, so don't change now 
-    
-    plt.show()
-
-# %%
-# plot 3D optim path
-if (param_for_study.lower() == "ldd") and (
-    record_cases and plot_cases):
-    print(" NOTE: 3D multi-start converg plot for testing now; not being saved")
-    print("NOTE: matplotlib [Bug]: zlabel on 3D axes cut off when using `%matplotlib inline` in Jupyter #28117")
-    # imports
-    from mpl_toolkits.mplot3d import Axes3D  # noqa: F401
-    # -------------------------
-    # Figure
-    # -------------------------
-    fig = plt.figure(figsize=(9,8))
-    ax = fig.add_subplot(111, projection='3d')
-
-    for i, res in enumerate(results_list_of_dicts):
-
-        # Extract & squeeze
-        L_h1 = res['L_h1'].squeeze()
-        L_12 = res['L_12'].squeeze()
-        m_msa = res['msa_mass'].squeeze()
-        msa_scale = 1e4  # 1e3: kg -> tonnes
-        m_msa = m_msa / msa_scale # z_plot
-
-        # Trajectory
-        ax.plot(
-            L_h1,
-            L_12,
-            m_msa,
-            color='0.7',
-            linewidth=2.0,
-            zorder=1
-        )
-
-        # Intermediate points
-        ax.scatter(
-            L_h1[:-1],
-            L_12[:-1],
-            m_msa[:-1],
-            color='0.7',
-            s=26,
-            zorder=2
-        )
-
-        # Starting point
-        ax.scatter(
-            L_h1[0],
-            L_12[0],
-            m_msa[0],
-            color = clrs_m4w["Aqua"],
-            s=120,
-            zorder=3,
-            label='Start' if i == 0 else None
-        )
-
-        # Label start with set number
-        ax.text(
-            L_h1[0],
-            L_12[0],
-            m_msa[0],
-            f'{i+1}',
-            # fontsize=16,
-            color='k'
-        )
-
-        # Converged point
-        ax.scatter(
-            L_h1[-1],
-            L_12[-1],
-            m_msa[-1],
-            color = clrs_m4w["Dark_Blue"],
-            marker='x',
-            s=200,
-            zorder=4,
-            depthshade=False,
-            label='Converged' if i == 0 else None
-        )
-
-    # -------------------------
-    # Axes formatting
-    # -------------------------
-    ax.set_xlabel(
-        r'$L_{h1}\ \mathrm{[m]}$', labelpad=20
-        )
-    ax.set_ylabel(
-        r'$L_{12}\ \mathrm{[m]}$', labelpad=16
-        )
-    ax.set_zlabel(
-        r'$m_{\mathrm{MSA}}\ \cdot 10 ~\mathrm{[t]}$', labelpad=10
-        )
-
-    # ax.set_title('3D optimization convergence path')
-    ax.legend(loc='best')
-
-    # -------------------------
-    # Final layout
-    plt.tight_layout()
-    # -------------------------
-    # rotate view (via camera angles)
-    # def: (30,-60), print(ax.elev, ax.azim)
-    # lrd: (40,-60)
-    if meth_Peq=="del": ax.view_init(elev=20, azim=-30)
-    # plt.ion() # interactive
-    # ------------------------
-    # Save plot
-    plot_path = os.path.join(results_path,
-        meth_Peq+"_multiStart3D_optim_path"+suffix+".png")
-    # plt.savefig(plot_path) # NOTE: saved, so don't change now 
-
-    plt.show()
-# =============================================================
-
-#%%[markdown]
-# ### Create XDSM diagram using pyXDSM
-# 1. create of the problem defined above called 'prob'
-# 2. create like that shown in its docs: https://mdolab-pyxdsm.readthedocs-hosted.com/examples.html
-#%%
-if make_xdsm:
-    # reference docs code
-    from pyxdsm.XDSM import XDSM, OPT, SOLVER, FUNC, LEFT, RIGHT
-
-    # Change `use_sfmath` to False to use computer modern
-    x = XDSM(use_sfmath=True)
-
-    #           "alias", FUNC in-build, "display text"
-    x.add_system("opt", OPT, r"\text{Optimizer}")
-    x.add_system("mat", FUNC, "Materials")
-    x.add_system("gear", FUNC, "Gearbox")
-    x.add_system("layout", FUNC, "Layout")
-    x.add_system("bear1", FUNC, "MB1")
-    x.add_system("bear2", FUNC, "MB2")
-    x.add_system("lss", FUNC, "LSS")
-    x.add_system("mb_fls", FUNC, "FLS\_MBs")
-    # x.add_system("misc", FUNC, "Miscellanous")
-    x.add_system("nac", FUNC, "System\_Adder")
-    # inputs
-    x.add_input("mat", "properties")
-    x.add_input("gear", "dimensions")
-    x.add_input("lss", "F^{max}, M^{max}")
-    x.add_input("mb_fls", "\mathbf{F}, \mathbf{M}")
-    # connect all components to the design variables "d"
-    dvs = "\mathbf{d}"
-    # x.connect("opt", "mat", dvs)
-    # x.connect("opt", "gear", dvs)
-    x.connect("opt", "layout", dvs)
-    x.connect("opt", "bear1", dvs)
-    x.connect("opt", "bear2", dvs)
-    x.connect("opt", "lss", dvs)
-    x.connect("opt", "mb_fls", dvs)
-    # x.connect("opt", "misc", dvs) # TODO not connect, means rmv from prob?
-    # x.connect("opt", "nac", dvs)
-    # connect between components
-    x.connect("mat", "lss", "properties")
-    x.connect("mat", "mb_fls", "E")
-    x.connect("gear", "layout", "L_{gearbox}")
-    x.connect("layout", "bear1", "D_{mb1}")
-    x.connect("layout", "bear2", "D_{mb2}")
-    x.connect("layout", "mb_fls", "D_{mb2},t_{mb2}")
-    # x.connect("bear1", "bear2")
-    x.connect("bear1", "lss", "fw, \mathbf{r}")
-    x.connect("bear2", "lss", "fw, \mathbf{r}")
-    x.connect("bear1", "mb_fls", "C")
-    x.connect("bear2", "mb_fls", "C, X, Y, k, p")
-    x.connect("gear", "lss", "m_{carrier}")
-    x.connect("gear", "mb_fls", "m_{carrier}")
-    # -- to nac
-    x.connect("layout", "nac", "m_{lss}")
-    x.connect("bear1", "nac", "m_{mb1}")
-    x.connect("bear2", "nac", "m_{mb2}")
-    # constraints
-    constr = "\mathbf{g}"
-    x.connect("lss","opt", "g\_\sigma, g\_\sigma_{defl}, g\_\sigma_{ang}, g\_L_{h1,mb1}, g\_L_{12,mbs}")
-    x.connect("mb_fls","opt", "g\_L_{10}^{mb1}, g\_L_{10}^{mb2}")
-    # objective
-    x.connect("nac","opt", "m_{msa}")
-    # outputs
-    x.add_output("opt", dvs+"^*", side=LEFT)
-    x.add_output("lss", constr+"^*", side=LEFT)
-    x.add_output("mb_fls", constr+"\_L_{10}^*", side=LEFT)
-    x.add_output("nac", "f^*", side=LEFT)
-    # write
-    x.write(outdir=results_path,file_name="xdsm")
-
 #%%[markdown]
 # ## CONCLUSION PLOTS FOR PUBLICATION
 #%%
@@ -1842,14 +1982,6 @@ plt.show()
 # FIGURE 2: CONSTRAINT UTILIZATION HEATMAP
 # ---------------------------
 
-constraint_cols = [
-    "constr_lss_vonmises",
-    "constr_shaft_angle",
-    "constr_shaft_deflection",
-    "constr_L10_mb1",
-    "constr_L10_mb2"
-]
-
 # take MAX of vector constraints
 def max_if_array(x):
     if isinstance(x, str) and "[" in x:
@@ -1857,7 +1989,7 @@ def max_if_array(x):
     return x
 
 heatmap = pd.DataFrame({
-    c: df[c].apply(max_if_array) for c in constraint_cols
+    c: df[c].apply(max_if_array) for c in CONSTRAINTS_LIST
 }).T
 
 fig2, ax2 = plt.subplots(figsize=(14, 12))
@@ -1889,7 +2021,7 @@ im = ax2.imshow(heatmap, norm=norm, aspect="auto" )#, cmap=cmap)
 ax2.set_xticks(range(len(configs)))
 ax2.set_xticklabels(configs, rotation=30)
 
-ax2.set_yticks(range(len(constraint_cols)))
+ax2.set_yticks(range(len(CONSTRAINTS_LIST)))
 ax2.set_yticklabels([
     r"$ {\sigma}_{lss} $",
     r"$ {\delta}_{ang} $",
@@ -2079,4 +2211,88 @@ plot_path = os.path.join(results_path,
 # plt.savefig(plot_path) # NOTE: saved, so don't change now
 plt.show()
 
+# --------------------------------------------------------------
 # %%
+# DOE post-processing || TODO: work in progress
+
+# ---- PAIRS ----
+PAIRS_DESVARS = [
+    ("L_h1", "L_12"),
+    ("D_1", "D_2"),
+    ("t_1", "t_2"),
+]
+
+def read_doe_cases_2_df(loc_cases):
+
+    cr = om.CaseReader(loc_cases)
+    case_names = cr.list_cases("driver")
+
+    rows = []
+
+    for case_name in case_names:
+
+        case = cr.get_case(case_name)
+
+        # desvars
+        # 1. L
+        desvar_L = PAIRS_DESVARS[0]
+        row_L = {
+            desvar_L[0]: float(np.asarray(case[ desvar_L[0] ]).ravel()[0]),
+            desvar_L[1]: float(np.asarray(case[ desvar_L[1] ]).ravel()[0]),
+            }
+        # 2. D
+        desvar_D = PAIRS_DESVARS[1]
+        row_D = {
+            desvar_D[0]: float(np.asarray(case["lss_diameter"]).ravel()[0]),
+            desvar_D[1]: float(np.asarray(case["lss_diameter"]).ravel()[1]),
+            }
+        # 3. t
+        desvar_t = PAIRS_DESVARS[2]
+        row_t = {
+            desvar_t[0]: float(np.asarray( case["lss_wall_thickness"]).ravel()[0]),
+            desvar_t[1]: float(np.asarray( case["lss_wall_thickness"]).ravel()[1] ),
+        }
+
+        row_constr = {}
+        for constr in CONSTRAINTS_LIST:
+            row_constr[ constr ] = float(
+                    np.asarray(case[ constr ]).ravel()[0]
+                )
+
+        row_obj = {
+            "msa_mass":
+                float(np.asarray(case["msa_mass"]).ravel()[0]),
+        }
+
+        row_all = {}
+        # desvars
+        row_all.update( row_L )
+        row_all.update( row_D )
+        row_all.update( row_t )
+        # obj
+        row_all.update( row_obj )
+        # constr
+        row_all.update( row_constr )
+        # all
+        rows.append(row_all)
+
+    return pd.DataFrame(rows)
+
+#%%
+if record_cases:
+    df_doe = read_doe_cases_2_df(loc_cases)
+    print(df_doe)
+
+# ---- save ----
+if flag_save_doe_data:
+    df_doe.to_csv( loc_doe_csv_data, index=False )
+
+if flag_load_from_data:
+    # ---- DOE samples ----
+    df_doe = pd.read_csv( loc_doe_csv_data )
+
+#%%
+# Plot DOE landscape function
+# - in a subplot (3,2) with CONSTRAINTS_LIST on rows and PAIRS_DESVARS on columns
+# - read results from the saved csv file `loc_doe_csv_data`
+
