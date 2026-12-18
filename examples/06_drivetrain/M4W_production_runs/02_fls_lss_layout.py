@@ -31,6 +31,8 @@ import time
 # import scipy.io as sio # --- not used in here, but within imports
 # import pickle
 import pandas as pd
+import pickle
+import scipy.io as sio
 
 # %%
 from wisdem.drivetrainse.drivetrain import DriveMaterials, MBSA
@@ -61,7 +63,7 @@ suffix = "_sima" # _noMBfls
 
 # post-processing results
 make_xdsm, xdsm_type = False, "html"       # html-show or detailed pdf
-record_cases = False    #TODO: add in final setup (full problem)
+record_cases = True    #TODO: add in final setup (full problem)
 plot_cases = True      #NOTE: saved, not changing now (commented)
 flag_scaling_show_browser = False
 flag_save_new_data = False
@@ -70,7 +72,7 @@ flag_save_doe_data = False
 
 # Optimization flags
 # -- GBO: gradient based optimizer
-flag_opt_GBO = False
+flag_opt_GBO = True
 # -- GFO: gradient free optimizer
 flag_opt_GFO = False
 # -- DOE: design of experiments
@@ -78,13 +80,13 @@ flag_DOE = False
 DOE_NUM_SAMPLES = 4
 
 # Parametric study
-flag_study_parametric = False
-param_for_study = "LDD".lower() # "MB" (types) / "LDD" (desvars of system)
+flag_study_parametric = True
+param_for_study = "LDT".lower() # "MB" (types) / "LDT" (desvars of system)
 meth_Peq = "DEL".lower()        # Method: "LRD" or "DEL"
 
 
 # -------------------------------------------------
-if param_for_study.lower()=="ldd": MaxIter=5 * 5
+if param_for_study.lower() == "ldt": MaxIter=5 * 5
 else: MaxIter=5 * 4
 
 # Loading `openFAST` hub loads from a saved file
@@ -131,6 +133,9 @@ loc_DOEcsv_MBtype = os.path.join(results_path, "DOE_MBtype_test.csv")
 loc_latex_DOE_MBtype = os.path.join(results_path, "DOE_MBtype_test.tex")
 
 # - DOE on desvars
+cases_doe_path = os.path.join(results_path, "cases_doe")
+os.makedirs(cases_doe_path, exist_ok=True)
+
 loc_doe_csv_data = os.path.join( results_path,
         f"DOE_desvars{suffix}-samples_{DOE_NUM_SAMPLES}.csv"
         )
@@ -550,6 +555,14 @@ prob.model.list_outputs();
 # ### Defining input values
 # after calling `prob.setup()` (on the openMDAO `prob` defined) and before calling `prob.run_driver()`
 #%%
+
+INIT_DESVARS = {
+    "L_h1": 0.1, #(def: 0.5), 4.25; converg: 0.264
+    "L_12": 2.0, #(def: 2.0), 7.1; converg: 6.936
+    "lss_diameter": np.array([3.0, 3.0]), #(def:2.0), 4.0; converg: np.array([2.907, 1.679])
+    "lss_wall_thickness": np.array([0.1, 0.1]) #(def:0.1), 0.3; converg: np.array([0.006, 0.123])
+}
+
 if not flag_load_from_data:
     print(" user defined prob vars")
     # ==== 1. High-level Inputs ====
@@ -667,10 +680,10 @@ if not flag_load_from_data:
         prob["mb_fls.k_mb2"] = prob["bear2.mb_k"]
 
     # Layout / lss inputs
-    prob["L_h1"] = 0.1 #(def: 0.5), 4.25; converg: 0.264
-    prob["L_12"] = 2.0 #(def: 2.0), 7.1; converg: 6.936
-    prob["lss_diameter"] = np.array([3.0, 3.0]) #(def:2.0), 4.0; converg: np.array([2.907, 1.679])
-    prob["lss_wall_thickness"] = np.array([0.1, 0.1]) #(def:0.1), 0.3; converg: np.array([0.006, 0.123])
+    prob["L_h1"] = INIT_DESVARS["L_h1"]
+    prob["L_12"] = INIT_DESVARS["L_12"]
+    prob["lss_diameter"] = INIT_DESVARS["lss_diameter"]
+    prob["lss_wall_thickness"] = INIT_DESVARS["lss_wall_thickness"]
 
     flange_MS_length = 0.3*(D_rotor/100)**2 - 0.1*(D_rotor/100) + 0.4
     print(f"   - flange length at main-shaft = {flange_MS_length}")
@@ -789,11 +802,20 @@ print(" - WISDEM run completed in,", t1-t0, "seconds")
 print("F_aero_hub:")
 print(" ", prob["F_aero_hub"] )
 print("M_aero_hub:")
-print(" ", prob["M_aero_hub"], "\n" )
+print(" ", prob["M_aero_hub"] )
 
-print("--- desvars ---")
-print("LSS:")
-print(" ", prob["L_h1"], prob["L_12"], prob["lss_diameter"], prob["lss_wall_thickness"], "\n" )
+print("\n--- desvars ---")
+
+OPTIM_DESVARS = {
+    "L_h1": prob["L_h1"],
+    "L_12": prob["L_12"],
+    "lss_diameter": prob["lss_diameter"],
+    "lss_wall_thickness": prob["lss_wall_thickness"]
+}
+
+print(
+    f" - L_h1 = {OPTIM_DESVARS['L_h1']},\n - L_12 = {OPTIM_DESVARS['L_12']},\n - lss_diameter = {OPTIM_DESVARS['lss_diameter']},\n - lss_wall_thickness = {OPTIM_DESVARS['lss_wall_thickness']}"
+)
 # [3.48132032] [1.] [4. 4.] [0.32635334 0.29289825]
 
 def calc_constr_violation(constr_val, constr_type="upper"):
@@ -810,7 +832,7 @@ def calc_constr_violation(constr_val, constr_type="upper"):
     else:
         raise ValueError("Invalid constraint type. Use 'upper' or 'lower'.")
 
-print("--- constr ---")
+print("\n--- constr ---")
 constr_sigma_lss_max = np.max(prob["constr_lss_vonmises"])
 sigma_lss_max = (prob["Xy_mat"][1] * constr_sigma_lss_max) / gamma
 print("lss, sigma constr: ", constr_sigma_lss_max)
@@ -821,9 +843,9 @@ if doMBfls:
     print("\nconstr_L10_mb(1,2):", prob["constr_L10_mb1"], prob["constr_L10_mb2"] )
     print(f" - violation:  MB1 = { calc_constr_violation(prob['constr_L10_mb1'], 'lower') }, MB2 = { calc_constr_violation(prob['constr_L10_mb2'], 'lower') }")
     print(" - in hrs, L10h_mb(1,2):", prob["mb_fls.L10h_mb1"], prob["mb_fls.L10h_mb2"] )
-    print(" - (must be > 219150.0 hrs.) \n")    
+    print(" - (must be > 219150.0 hrs.)")    
 #
-print("--- obj: masses ---")
+print("\n--- obj: masses ---")
 print(f"MSA mass: {prob["msa_mass"]}")
 
 # list_driver_vars = prob.list_driver_vars()
@@ -1062,14 +1084,34 @@ def generate_mbsa_multistart_samples(
     """
     Generate LHS starting points for multi-start MBSA optimization.
 
+    Parameters
+    ----------
+    DOE_NUM_SAMPLES : int
+        Number of samples to generate for each variable pair.
+
+    bounds : dict
+        Dictionary containing the lower and upper bounds for each variable.
+        For example:
+        ```
+        BOUNDS_DESVARS = {
+            "L_h1": (0.1, 1.0),
+            "L_12": (1.0, 5.0),
+            "lss_diameter": (1.0, 5.0),
+            "lss_wall_thickness": (4e-3, 0.6),
+        }
+        ```
+
     Returns
     -------
     samples : dict
+        Dictionary containing the generated samples for each variable pair.
+        ```
         {
             'L': [(L_h1, L_12), ...],
             'D': [(D_1, D_2), ...],
             't': [(t_1, t_2), ...],
         }
+        ```
     """
 
     # Variable pairs and their corresponding bounds
@@ -1111,12 +1153,14 @@ def generate_mbsa_multistart_samples(
 
 #%%
 # Generate DOE samples
+DOE_NUM_SAMPLES = 30 # TODO: user defined
+
 doe_samples = generate_mbsa_multistart_samples(
     DOE_NUM_SAMPLES=DOE_NUM_SAMPLES,
     seed=42,
 )
 
-print(doe_samples)
+doe_samples
 
 #%%
 # Perform DOE
@@ -1124,8 +1168,14 @@ which_desvar = "L" # L or D or t | TODO: user defined
 
 steps_DV = doe_samples[ which_desvar ]
 
-if flag_study_parametric and flag_opt_GBO:
+if flag_study_parametric:
     print("===== parametric study =====")
+    total_time = 0.0
+    # ==== Initialize desvars to optim values ====
+    prob["L_h1"] = OPTIM_DESVARS["L_h1"]
+    prob["L_12"] = OPTIM_DESVARS["L_12"]
+    prob["lss_diameter"] = OPTIM_DESVARS["lss_diameter"]
+    prob["lss_wall_thickness"] = OPTIM_DESVARS["lss_wall_thickness"]
 
     # ==== Initialize: Combinations to study ====
     if param_for_study.lower() == "mb":
@@ -1139,31 +1189,28 @@ if flag_study_parametric and flag_opt_GBO:
         # length: total num of param varying steps
         len_steps = len(cases)
 
-    elif param_for_study.lower() == "ldd":
-        # L_h1 (0,5.0)      : 1.25, 3.75
-        # L_12 (0,10.0))    : 2.5, 7.5
+    elif param_for_study.lower() == "ldt":
 
-        # TODO: make grid later ?
-        # inputs: param vary stepping values
-        # steps_DV_h1 = np.array([2.0,4.0])
-        # steps_DV_12 = np.array([1.2,7.0])
-        # steps_DVss_diameter = np.array([[1.0,4.0],[1.0,4.0]])
-        # steps_DVss_wall_thickness = np.array([[0.1,0.3],[0.1,0.3]])
-
-        print("- DV values: ", steps_DV);
+        print(f"- {which_desvar} DV values: {steps_DV}");
         # length: total num of param varying steps
         len_steps = len(steps_DV)
 
         # # Recorded cases: convergence for each parameter in study
-        if record_cases:
-            # each's recorded cases: save loc and dict
-            # TODO: change file name based on analy: ldd or del
-            loc_cases_all = [
-                "case_"+meth_Peq+"_"+which_desvar+"_set_" + str(i) + ".sql" for i in range(
-                    1,len_steps+1)
-                ]
-            # all's
-            results_list_of_dicts = [] # array of dict(s)
+        # each's recorded cases: save loc and dict
+        loc_cases_all = [
+            os.path.join(
+                cases_doe_path,
+                "case_"+meth_Peq+"_"+which_desvar+"_set_" + str(i) + ".sql"
+            )
+            for i in range(1, len_steps+1)
+        ]
+        loc_cases_results_all_pkl = os.path.join(
+                cases_doe_path, f"results_all_{meth_Peq}_{which_desvar}.pkl"
+            )
+        # check is cases already exist, then no optim TODO
+        # if os.path.exists(loc_cases_all[-1]): flag_opt_GBO = False
+        # all's
+        results_list_of_dicts = [] # array of dict(s)
 
     else:
         ValueError('Incorrect parameter value for the study: choose "MB" or "LDD"')
@@ -1197,121 +1244,272 @@ if flag_study_parametric and flag_opt_GBO:
     outs_recorded
 
     # ==== Run parametric study loop ====
-    # set DVs and run driver
-    for i in range(len_steps):
-        
-        # MB param study
-        if param_for_study.lower() == "mb":
-            # set MB type
-            set_MBs = steps_MBtype[i]
-            print(f"=== type of bearings: {set_MBs} ===")
-            this_case = cases.loc[i]
-            prob = utilsDT.read_df_to_prob( this_case, prob )
-            print("-------------------- v ------------------")
-            # set L val: DONE above
-            # prob["L_h1"] = 0.3
-            # prob["L_12"] = 2.0
-            # prob["lss_diameter"] = np.array([2.0,2.0])
-            # prob["lss_wall_thickness"] = np.array([0.1,0.1])
+    if flag_opt_GBO:
+        # set DVs and run driver
+        for i in range(len_steps):
+            
+            # MB param study
+            if param_for_study.lower() == "mb":
+                # set MB type
+                set_MBs = steps_MBtype[i]
+                print(f"=== type of bearings: {set_MBs} ===")
+                this_case = cases.loc[i]
+                prob = utilsDT.read_df_to_prob( this_case, prob )
+                print("-------------------- v ------------------")
+                # set L val: DONE above
+                # prob["L_h1"] = 0.3
+                # prob["L_12"] = 2.0
+                # prob["lss_diameter"] = np.array([2.0,2.0])
+                # prob["lss_wall_thickness"] = np.array([0.1,0.1])
 
-        # LDD param study
-        elif param_for_study.lower() == "ldd":
+            # LDT param study
+            elif param_for_study.lower() == "ldt":
 
-            if record_cases:
                 # loc: define for this iter
-                loc_case_i = os.path.join(
-                    results_path, "cases_doe", loc_cases_all[i]
-                    )
+                loc_case_i = loc_cases_all[i]
+                
                 if os.path.exists( loc_case_i ):
-                    os.remove( loc_case_i )
-                # driver: change recorder; TODO: problematic with saved sql files
-                recorder = om.SqliteRecorder( loc_case_i )
-                prob.driver.add_recorder( recorder=recorder )
+                    os.remove( loc_case_i ) # TODO rmv
+                if record_cases:
+                    # driver: change recorder; TODO: problematic with saved sql files
+                    recorder = om.SqliteRecorder( loc_case_i )
+                    prob.driver.add_recorder( recorder=recorder )
 
-            # set MB type: DONE above
-            # prob["bear1.bearing_type"] = "CRB"
-            # prob["bear2.bearing_type"] = "TRB2"
-            # set L val
-            set_DVs = steps_DV[i]
-            print(f"=== value of DV: {set_DVs} ===")
+                # set MB type: DONE above
+                # prob["bear1.bearing_type"] = "CRB"
+                # prob["bear2.bearing_type"] = "TRB2"
+                # set L val
+                set_DVs = steps_DV[i]
+                print(f"=== ({i+1}) value of DV: {set_DVs} ===")
+                
+                if which_desvar.lower() == "l":    
+                    prob["L_h1"] = set_DVs[0]
+                    prob["L_12"] = set_DVs[1]
+                
+                elif which_desvar.lower() == "d":    
+                    prob["lss_diameter"] = np.array([set_DVs[0], set_DVs[1]])
+
+                elif which_desvar.lower() == "t":    
+                    prob["lss_wall_thickness"] = np.array([set_DVs[0], set_DVs[1]])
+                
+                print("---------- v ----------")
             
-            if which_desvar.lower() == "l":    
-                prob["L_h1"] = set_DVs[0]
-                prob["L_12"] = set_DVs[1]
+            # redef ? dia/thick :
+            # prob["lss_diameter"] = myones * 4.0
+            # prob["lss_wall_thickness"] = myones * 0.3
+
+            # ---- time it ;)
+            t0 = time.time()
+            # ===== RUN driver (GBO) =====
+            prob.model.approx_totals()
+            prob.run_driver()
+            # ---- time it ;)
+            t1 = time.time()
+            # ---- post-process
+            time_optim = t1-t0
+            total_time += time_optim
+            status_optim = prob.driver.get_exit_status()
+            print(" - ",status_optim,": MSA optim run completed in,", time_optim, "s.")
+            # print( "L_h1 = ", prob["L_h1"] ) # debugging
             
-            elif which_desvar.lower() == "d":    
-                prob["lss_diameter"] = np.array([set_DVs[0], set_DVs[1]])
+            # ===== post-processing =====
+            # save outputs
+            # for key, val in outs_recorded.items():
+            #     outs_recorded[key][i,:] = prob[key]
+            outs_recorded = utilsDT.fill_case_dict_from_prob(
+                                i, prob, outs_recorded, time_optim )
 
-            elif which_desvar.lower() == "t":    
-                prob["lss_wall_thickness"] = np.array([set_DVs[0], set_DVs[1]])
-            
-            print("---------- v ----------")
-        
-        # redef ? dia/thick :
-        # prob["lss_diameter"] = myones * 4.0
-        # prob["lss_wall_thickness"] = myones * 0.3
+            # Recorded cases
+            if param_for_study.lower() == "ldt" and record_cases:
+                results_list_of_dicts.append(
+                    get_recorder_results( loc_case_i, None, True ) #out=dict
+                    )
 
-        # ---- time it ;)
-        t0 = time.time()
-        # ===== RUN driver (GBO) =====
-        prob.model.approx_totals()
-        prob.run_driver()
-        # ---- time it ;)
-        t1 = time.time()
-        # ---- post-process
-        time_optim = t1-t0
-        status_optim = prob.driver.get_exit_status()
-        print(" - ",status_optim,": MSA optim run completed in,", time_optim, "s.")
-        # print( "L_h1 = ", prob["L_h1"] ) # debugging
-        
-        # ===== post-processing =====
-        # save outputs
-        # for key, val in outs_recorded.items():
-        #     outs_recorded[key][i,:] = prob[key]
-        outs_recorded = utilsDT.fill_case_dict_from_prob(
-                            i, prob, outs_recorded, time_optim )
-
-        # Recorded cases
-        if param_for_study.lower() == "ldd" and record_cases:
-            results_list_of_dicts.append(
-                get_recorder_results( loc_case_i, None, True ) #out=dict
-                )
+        print(f"=> {total_time/60} mins to complete parametric/multi-start optimizations.")
 # =====
 
 #%%
-# print outputs dict
+# print outputs dict & save as pickle
 print(outs_recorded);
 
+# Save all recorded optimization cases (pickle) for efficient reload later iA.
+if param_for_study.lower() == "ldt":
+    # save new if
+    if record_cases:
+        with open(loc_cases_results_all_pkl, "wb") as f:
+            pickle.dump(results_list_of_dicts, f, protocol=pickle.HIGHEST_PROTOCOL)
+        print("\n - Saved all multistart recorder results to:", loc_cases_results_all_pkl)
+    # load last saved if not
+    else:
+        with open(loc_cases_results_all_pkl, "rb") as f:
+            results_list_of_dicts = pickle.load(f)
+        print("\n - Loaded all multistart recorder results from:", loc_cases_results_all_pkl)
+
+#%%
+# funcs def: msa_mass extraction & landscape creation
+
+from scipy.interpolate import griddata
+
+def extract_mbsa_mass_data(results_list_of_dicts, which_desvar):
+    """
+    Extract initial and final design points and corresponding msa_mass
+    from each optimization result dictionary.
+
+    Returns
+    -------
+    x, y, mass : ndarray
+        Initial and final design-variable coordinates and masses.
+    """
+
+    x, y, mass = [], [], []
+
+    for res in results_list_of_dicts:
+
+        if which_desvar.lower() == "l":
+            x_run = np.asarray(res["L_h1"]).squeeze()
+            y_run = np.asarray(res["L_12"]).squeeze()
+
+        elif which_desvar.lower() == "d":
+            x_run = np.asarray(res["lss_diameter"])[:, 0]
+            y_run = np.asarray(res["lss_diameter"])[:, 1]
+
+        elif which_desvar.lower() == "t":
+            x_run = np.asarray(res["lss_wall_thickness"])[:, 0]
+            y_run = np.asarray(res["lss_wall_thickness"])[:, 1]
+
+        else:
+            raise ValueError(
+                "which_desvar must be 'L', 'D', or 't'."
+            )
+
+        mass_run = np.asarray(res["msa_mass"]).squeeze()
+
+        # Initial and final indices
+        indices = [0, -1]
+
+        for idx in indices:
+            x.append(float(x_run[idx]))
+            y.append(float(y_run[idx]))
+            mass.append(float(mass_run[idx]))
+
+    return np.asarray(x), np.asarray(y), np.asarray(mass)
+
+
+def plot_mbsa_mass_landscape(
+    ax,
+    x,
+    y,
+    mass,
+    resolution=100,
+    levels=20,
+    cmap="Greys",
+    alpha=0.45,
+    interpolation_method="linear",
+):
+    """
+    Interpolate and plot the initial MBSA mass landscape.
+
+    The landscape is constructed from the initial design point
+    and initial mass of each optimization run.
+    """
+
+    # Grid covering the sampled design-variable space
+    xi = np.linspace(np.min(x), np.max(x), resolution)
+    yi = np.linspace(np.min(y), np.max(y), resolution)
+
+    X, Y = np.meshgrid(xi, yi)
+
+    # Linear interpolation
+    Z = griddata(
+        points=(x, y),
+        values=mass,
+        xi=(X, Y),
+        method=interpolation_method,
+    )
+
+    # Filled contour landscape
+    contour = ax.contourf(
+        X,
+        Y,
+        Z,
+        levels=levels,
+        cmap=cmap,
+        alpha=alpha,
+        zorder=0,
+    )
+
+    return contour
+
 # %%
+# Plot optimization paths from multi-start
+flag_plot_mass_landscape_background = True # TODO: user defined
+
+# options
+if flag_plot_mass_landscape_background:
+    figsize = (10,8)
+    plot_name_landscape = "_wLandscape"
+else:
+    figsize=(7,7)
+    plot_name_landscape = ""
+
 # plot 2D optim path
-if (param_for_study.lower() == "ldd") and (
-    record_cases and plot_cases):
+if (param_for_study.lower() == "ldt") and plot_cases:
     print(" NOTE: 2D multi-start converg plot for testing now; not being saved")
+    
     # -------------------------
     # Figure
     # -------------------------
-    fig, ax = plt.subplots(figsize=(7,7))
+    fig, ax = plt.subplots(figsize=figsize)
 
+    # -------------------------
+    # Background mass landscape
+    # -------------------------
+    if flag_plot_mass_landscape_background:
+        # Extract initial and final mass data
+        x_mass, y_mass, mass = extract_mbsa_mass_data(
+            results_list_of_dicts,
+            which_desvar,
+        )
+        # Plot mass contour
+        contour = plot_mbsa_mass_landscape(
+            ax=ax,
+            x=x_mass,
+            y=y_mass,
+            mass=mass / 1e3,
+            resolution=100,
+            interpolation_method="linear",
+            levels=20,
+            cmap="Blues",
+            alpha=0.9,
+        )
+        # Mass colorbar
+        cbar = fig.colorbar(contour, ax=ax)
+        cbar.set_label(r'$m_{MBSA}$ [t]')
+
+    # -------------------------
+    # Optimization paths
+    # -------------------------
     for i, res in enumerate(results_list_of_dicts):
 
-        # Extract & squeeze
         if which_desvar.lower() == "l":
             L_h1 = res['L_h1'].squeeze()
             L_12 = res['L_12'].squeeze()
-        elif which_desvar.lower() == "d":
-            L_h1 = res['lss_diameter'][:,0].squeeze()
-            L_12 = res['lss_diameter'][:,1].squeeze()
-        elif which_desvar.lower() == "t":
-            L_h1 = res['lss_wall_thickness'][:,0].squeeze()
-            L_12 = res['lss_wall_thickness'][:,1].squeeze()
 
-        # Path (iterations)
+        elif which_desvar.lower() == "d":
+            L_h1 = res['lss_diameter'][:, 0].squeeze()
+            L_12 = res['lss_diameter'][:, 1].squeeze()
+
+        elif which_desvar.lower() == "t":
+            L_h1 = res['lss_wall_thickness'][:, 0].squeeze()
+            L_12 = res['lss_wall_thickness'][:, 1].squeeze()
+
+        # Optimization path
         ax.plot(
             L_h1,
             L_12,
             color='0.7',
             linewidth=2.0,
-            zorder=1
+            zorder=2,
         )
 
         # Intermediate points
@@ -1320,28 +1518,28 @@ if (param_for_study.lower() == "ldd") and (
             L_12[:-1],
             color='0.7',
             s=26,
-            zorder=2
+            zorder=3,
         )
 
         # Starting point
         ax.scatter(
             L_h1[0],
             L_12[0],
-            color = clrs_m4w["Aqua"],
+            color="k", #clrs_m4w["Aqua"],
             s=100,
             zorder=4,
-            label='Start' if i == 0 else None
+            label='Start' if i == 0 else None,
         )
 
-        # Final (converged) point
+        # Final converged point
         ax.scatter(
             L_h1[-1],
             L_12[-1],
-            color = clrs_m4w["Dark_Blue"],
-            marker='x',
-            s=100,
+            color="red", #clrs_m4w["Dark_Blue"],
+            marker='*',
+            s=200,
             zorder=4,
-            label='Converged' if i == 0 else None
+            label='Converged' if i == 0 else None,
         )
 
     # -------------------------
@@ -1350,32 +1548,35 @@ if (param_for_study.lower() == "ldd") and (
     if which_desvar.lower() == "l":
         ax.set_xlabel(r'$L_{h1}\ \mathrm{[m]}$')
         ax.set_ylabel(r'$L_{12}\ \mathrm{[m]}$')
+
     elif which_desvar.lower() == "d":
         ax.set_xlabel(r'$D_{lss,1}\ \mathrm{[m]}$')
         ax.set_ylabel(r'$D_{lss,2}\ \mathrm{[m]}$')
+
     elif which_desvar.lower() == "t":
         ax.set_xlabel(r'$t_{lss,1}\ \mathrm{[m]}$')
         ax.set_ylabel(r'$t_{lss,2}\ \mathrm{[m]}$')
 
-    ax.grid(True)
+    ax.grid(True, alpha=0.3)
     ax.legend(loc='best')
-    # supported values are 'best', 'upper right', 'upper left', 'lower left', 'lower right', 'right', 'center left', 'center right', 'lower center', 'upper center', 'center'
-    # ax.set_title('2D optimization convergence path')
-    
+
     # -------------------------
     # Final layout
-    plt.tight_layout()
     # -------------------------
+    plt.tight_layout()
+
     # Save plot
     plot_path = os.path.join(results_path,
-        "multiStart_optim_path"+suffix+"_"+meth_Peq+"_"+which_desvar+".png")
+        f"multiStart_optim_path{plot_name_landscape}{suffix}_{
+            meth_Peq}_{which_desvar}.png"
+    )
     # plt.savefig(plot_path) # NOTE: saved, so don't change now 
     
     plt.show()
 
 # %%
 # plot 3D optim path
-if (param_for_study.lower() == "ldd") and (
+if (param_for_study.lower() == "ldt") and (
     record_cases and plot_cases):
     print(" NOTE: 3D multi-start converg plot for testing now; not being saved")
     print("NOTE: matplotlib [Bug]: zlabel on 3D axes cut off when using `%matplotlib inline` in Jupyter #28117")
@@ -1747,136 +1948,8 @@ if __name__ == "__main__" and (param_for_study.lower() == "mb"):
         tex_file=loc_latex_DOE_MBtype
     )
 
-#%% [markdown]
-# ## Result outputs
-# ==== 1. MB type vary
-""" 
-{'status_driver_exit': ['SUCCESS', 'SUCCESS', 'SUCCESS', 'SUCCESS'],
-'time': array([[ 1.77283216],
-       [ 1.65579176],
-       [22.48433852],
-       [ 5.8125    ]]),
-'L_h1': array([[0.47302864],
-       [0.34322159],
-       [0.30301161],
-       [0.27011457]]),
-'L_12': array([[8.        ],
-       [7.05140913],
-       [4.76125648],
-       [2.6501254 ]]),
-'lss_diameter': array([[1.38378933, 3.8569349 ],
-       [1.        , 3.88599545],
-       [3.49360325, 1.55337599],
-       [1.00298103, 2.13029332]]),
-'lss_wall_thickness': array([[0.06049266, 0.02409574],
-       [0.08777663, 0.02330944],
-       [0.004     , 0.14486062],
-       [0.22459363, 0.10045245]]),
-'constr_L10_mb1': array([[1.00000005],
-       [2.88704929],
-       [1.        ],
-       [1.        ]]),
-'constr_L10_mb2': array([[1.        ],
-       [0.99999995],
-       [1.01520523],
-       [1.        ]]),
-'mb1_mass': array([[ 9139.80358247],
-       [23225.73067902],
-       [38026.53103277],
-       [22419.59592032]]),
-'mb2_mass': array([[68986.83181075],
-       [70182.13181737],
-       [27702.48550555],
-       [40972.66435748]]),
-'lss_mass': array([[21846.40591581],
-       [21630.00146927],
-       [20605.3949048 ],
-       [17894.44678987]]),
-'msa_mass': array([[ 99973.04130902],
-       [115037.86396566],
-       [ 86334.41144312],
-       [ 81286.70706768]])
-}
-"""
-# ==== 1. MB type vary: new ULS
-"""
-{'L_h1': array([[0.30305484],
-       [0.19005296],
-       [0.30272963],
-       [0.20136395]]),
-'L_12': array([[4.85547772],
-       [4.06728249],
-       [4.86676433],
-       [2.16464623]]),
-'lss_diameter': array([[3.4551008 , 1.92397095],
-       [1.12036565, 2.48709673],
-       [3.44842101, 1.94309144],
-       [1.04527294, 2.78601022]]),
-'lss_wall_thickness': array([[0.02584622, 0.27731484],
-       [0.82202806, 0.12166346],
-       [0.02551514, 0.2671655 ],
-       [0.9       , 0.09527698]]),
-'msa_mass': array([[106210.72664515],
-       [ 97263.67950993],
-       [ 95305.95598093],
-       [ 67281.03505691]])}
-"""
-
-# ==== 2. L_ vary: LRD (DEL gives same results :D AL)
-"""
-{'status_driver_exit': ['SUCCESS', 'FAIL', 'SUCCESS', 'SUCCESS'],
-'time': array([[34.74917579],
-       [43.42012644],
-       [41.60824251],
-       [37.51028037]]),
-'L_h1': array([[0.31087844],
-       [0.31044405],
-       [0.309868  ],
-       [0.31061516]]),
-'L_12': array([[1.77162334],
-       [1.78452852],
-       [1.80229615],
-       [1.77943262]]),
-'lss_diameter': array([[3.20507303, 3.44881147],
-       [3.20568761, 3.44223552],
-       [3.2091237 , 3.43317701],
-       [3.20526884, 3.44482088]]),
-'lss_wall_thickness': array([[0.09942882, 0.07069866],
-       [0.09965766, 0.07103956],
-       [0.0998066 , 0.07151408],
-       [0.09957602, 0.07091151]]),
-'constr_L10_mb1': array([[1.        ],
-       [1.00000502],
-       [1.        ],
-       [1.00000139]]),
-'constr_L10_mb2': array([[1.00000013],
-       [1.00000224],
-       [0.99999996],
-       [1.00000013]]),
-'mb1_mass': array([[40151.18711937],
-       [40032.49815337],
-       [39875.36336698],
-       [40078.7127055 ]]),
-'mb2_mass': array([[53313.34496564],
-       [53282.38653699],
-       [53305.4880352 ],
-       [53290.0760011 ]]),
-'lss_mass': array([[17514.1074221 ],
-       [17641.41587691],
-       [17808.89057528],
-       [17592.10442096]]),
-'msa_mass': array([[110978.63950711],
-       [110956.30056728],
-       [110989.74197747],
-       [110960.89312755]])}
-"""
 #%%[markdown]
 # ## CONCLUSION PLOTS FOR PUBLICATION
-#%%
-import pandas as pd
-import numpy as np
-import matplotlib.pyplot as plt
-
 #%%
 # ---------------------------
 # LOAD DATA
