@@ -61,18 +61,9 @@ suffix = "_sima" # _noMBfls
 # 5. "_sima_noMBfls"
 # 6. "_sima_doe"        # NOTE: DOE (LHS)
 
-# post-processing results
-make_xdsm, xdsm_type = False, "html"       # html-show or detailed pdf
-record_cases = True    #TODO: add in final setup (full problem)
-plot_cases = True      #NOTE: saved, not changing now (commented)
-flag_scaling_show_browser = False
-flag_save_new_data = False
-flag_load_from_data = True
-flag_save_doe_data = False
-
 # Optimization flags
 # -- GBO: gradient based optimizer
-flag_opt_GBO = True
+flag_opt_GBO = False
 # -- GFO: gradient free optimizer
 flag_opt_GFO = False
 # -- DOE: design of experiments
@@ -84,6 +75,14 @@ flag_study_parametric = True
 param_for_study = "LDT".lower() # "MB" (types) / "LDT" (desvars of system)
 meth_Peq = "DEL".lower()        # Method: "LRD" or "DEL"
 
+# post-processing results
+record_cases = False    #TODO: add in final setup (full problem)
+flag_save_new_data = False
+flag_load_from_data = True
+flag_save_doe_data = False
+plot_cases = True      #NOTE: saved, not changing now (commented)
+flag_scaling_show_browser = False
+make_xdsm, xdsm_type = False, "html"       # html-show or detailed pdf
 
 # -------------------------------------------------
 if param_for_study.lower() == "ldt": MaxIter=5 * 5
@@ -1153,7 +1152,7 @@ def generate_mbsa_multistart_samples(
 
 #%%
 # Generate DOE samples
-DOE_NUM_SAMPLES = 30 # TODO: user defined
+DOE_NUM_SAMPLES = 30 # TODO: user defined; 30 for DEL, 5 for LRD
 
 doe_samples = generate_mbsa_multistart_samples(
     DOE_NUM_SAMPLES=DOE_NUM_SAMPLES,
@@ -1171,11 +1170,6 @@ steps_DV = doe_samples[ which_desvar ]
 if flag_study_parametric:
     print("===== parametric study =====")
     total_time = 0.0
-    # ==== Initialize desvars to optim values ====
-    prob["L_h1"] = OPTIM_DESVARS["L_h1"]
-    prob["L_12"] = OPTIM_DESVARS["L_12"]
-    prob["lss_diameter"] = OPTIM_DESVARS["lss_diameter"]
-    prob["lss_wall_thickness"] = OPTIM_DESVARS["lss_wall_thickness"]
 
     # ==== Initialize: Combinations to study ====
     if param_for_study.lower() == "mb":
@@ -1190,8 +1184,8 @@ if flag_study_parametric:
         len_steps = len(cases)
 
     elif param_for_study.lower() == "ldt":
+        # print(f"- {which_desvar} DV values: {steps_DV}");
 
-        print(f"- {which_desvar} DV values: {steps_DV}");
         # length: total num of param varying steps
         len_steps = len(steps_DV)
 
@@ -1213,7 +1207,7 @@ if flag_study_parametric:
         results_list_of_dicts = [] # array of dict(s)
 
     else:
-        ValueError('Incorrect parameter value for the study: choose "MB" or "LDD"')
+        ValueError('Incorrect parameter value for the study: choose "MB" or "LDT"')
 
     # saving DVs+obj as outputs dict
     # - init to 0
@@ -1247,6 +1241,11 @@ if flag_study_parametric:
     if flag_opt_GBO:
         # set DVs and run driver
         for i in range(len_steps):
+            # Initialize desvars to optim values
+            prob["L_h1"] = OPTIM_DESVARS["L_h1"]
+            prob["L_12"] = OPTIM_DESVARS["L_12"]
+            prob["lss_diameter"] = OPTIM_DESVARS["lss_diameter"]
+            prob["lss_wall_thickness"] = OPTIM_DESVARS["lss_wall_thickness"]
             
             # MB param study
             if param_for_study.lower() == "mb":
@@ -1280,7 +1279,7 @@ if flag_study_parametric:
                 # prob["bear2.bearing_type"] = "TRB2"
                 # set L val
                 set_DVs = steps_DV[i]
-                print(f"=== ({i+1}) value of DV: {set_DVs} ===")
+                print(f"=== ({i+1}) value of {which_desvar}: {set_DVs} ===")
                 
                 if which_desvar.lower() == "l":    
                     prob["L_h1"] = set_DVs[0]
@@ -1443,6 +1442,7 @@ def plot_mbsa_mass_landscape(
 # %%
 # Plot optimization paths from multi-start
 flag_plot_mass_landscape_background = True # TODO: user defined
+interp_methd_landscape = "cubic", # TODO: linear, cubic, nearest
 
 # options
 if flag_plot_mass_landscape_background:
@@ -1477,7 +1477,7 @@ if (param_for_study.lower() == "ldt") and plot_cases:
             y=y_mass,
             mass=mass / 1e3,
             resolution=100,
-            interpolation_method="linear",
+            interpolation_method=interp_methd_landscape,
             levels=20,
             cmap="Blues",
             alpha=0.9,
@@ -1517,7 +1517,7 @@ if (param_for_study.lower() == "ldt") and plot_cases:
             L_h1[:-1],
             L_12[:-1],
             color='0.7',
-            s=26,
+            s=20,
             zorder=3,
         )
 
@@ -1526,7 +1526,7 @@ if (param_for_study.lower() == "ldt") and plot_cases:
             L_h1[0],
             L_12[0],
             color="k", #clrs_m4w["Aqua"],
-            s=100,
+            s=40,
             zorder=4,
             label='Start' if i == 0 else None,
         )
